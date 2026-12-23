@@ -227,8 +227,23 @@ def start_server(llama_bin: str, model_path: str) -> None:
     ]
     print(f"Starting: {' '.join(cmd)}", flush=True)
     env = os.environ.copy()
-    bin_dir = os.path.dirname(llama_bin)
-    env["LD_LIBRARY_PATH"] = f"{bin_dir}:{env.get('LD_LIBRARY_PATH', '')}".rstrip(":")
+    # Include llama-server dir, any extracted cudart sibling dirs, and Colab's NVIDIA driver dir.
+    lib_dirs = {os.path.dirname(llama_bin)}
+    for so in glob.glob(os.path.join(LLAMA_BIN_DIR, "**", "*.so*"), recursive=True):
+        lib_dirs.add(os.path.dirname(so))
+    if os.path.isdir("/usr/lib64-nvidia"):
+        lib_dirs.add("/usr/lib64-nvidia")
+    existing_ld = env.get("LD_LIBRARY_PATH", "")
+    env["LD_LIBRARY_PATH"] = ":".join(sorted(lib_dirs) + ([existing_ld] if existing_ld else []))
+    print(f"LD_LIBRARY_PATH={env['LD_LIBRARY_PATH']}", flush=True)
+
+    # Verify CUDA device is actually visible so we never silently fall back to CPU.
+    dev_check = subprocess.run([llama_bin, "--list-devices"], capture_output=True, text=True, env=env)
+    dev_out = (dev_check.stdout + dev_check.stderr).strip()
+    print(f"Devices: {dev_out}", flush=True)
+    if "CUDA" not in dev_out.upper() and "NVIDIA" not in dev_out.upper() and "TESLA" not in dev_out.upper():
+        raise RuntimeError(f"No CUDA device visible to llama-server (refusing CPU fallback):\n{dev_out}")
+
     log_f = open(LOG_FILE, "w")
     proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True, env=env)
     with open(PID_FILE, "w") as f:

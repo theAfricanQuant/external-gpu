@@ -1,0 +1,63 @@
+# gpu-llm
+
+Standalone CLI for running OpenAI-compatible GGUF models on Google Colab GPUs (paid `L4` / `A100` or free `T4` fallback) over a **private SSH port-forward** — no LM Studio, no Bionic, no LM Link, and no public tunnels.
+
+> **Status:** Built and syntax-checked (`bash -n`, `py_compile`, read-only CLI checks). Not yet end-to-end tested against a live Colab VM.
+
+## Why
+
+- **Agent-friendly overnight lifecycle:** Any agent (`agy`, `pi`, OpenCode, Hermes, scripts) can call `gpu-llm ensure auto` to start/reuse compute, `gpu-llm status --json` to inspect state, and `gpu-llm stop` to shut down when finished so compute units aren't wasted.
+- **Automatic paid → free downgrade:** Uses `colab-l4` (35B Qwen4 GGUF) when your Colab balance is above `MIN_BALANCE_PAID`, and falls back to `colab-t4` (7B Qwen2.5-Coder GGUF) if balance is low or L4 returns HTTP 503 under `auto`.
+- **Private transport:** Uses `colab ssh --proxy-mode` + OpenSSH `-L 127.0.0.1:1236:127.0.0.1:8080`. No desktop app, no pairing codes, no public URL.
+- **Idle watchdog with hard-timeout keep-alive:** Polls `llama-server`'s `/slots` endpoint so active generation resets the idle timer, restarts dropped SSH tunnels, sends a `timeout 25`-bounded Colab kernel ping so Colab doesn't reclaim an active VM, and shuts down after `IDLE_STOP_MIN` minutes idle.
+
+## Requirements
+
+- Linux/macOS with `bash`, `ssh`, `curl`, `jq`, and an SSH public key (`~/.ssh/id_ed25519.pub`)
+- Authenticated `colab` CLI (`colab usage` works)
+- Optional (for future `kaggle-t4` support): `kaggle` CLI + `~/.kaggle/kaggle.json` + `KAGGLE_KERNEL_SLUG`
+
+## Install
+
+```bash
+git clone https://github.com/theAfricanQuant/gpu-llm.git
+cd gpu-llm
+./install.sh
+```
+
+## Usage
+
+```bash
+# List profiles and default models
+gpu-llm profiles
+
+# Start default paid L4 (or `auto` to downgrade to T4 on low balance / HTTP 503)
+gpu-llm start colab-l4
+gpu-llm ensure auto
+
+# Check status (human or JSON for agents)
+gpu-llm status
+gpu-llm status --json
+
+# Export OpenAI-compatible env vars
+eval "$(gpu-llm env)"   # http://127.0.0.1:1236/v1, API key: local
+
+# Clean shutdown (tunnel + watchdog + gpu-llm's Colab session only)
+gpu-llm stop
+```
+
+## Profiles
+
+| Profile | GPU | Default Model | Context |
+|---|---|---|---|
+| `colab-l4` (default) | Colab L4 (24 GB paid) | `OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF` (`UD-Q3_K_XL`) | `65536` |
+| `colab-a100` | Colab A100 (40/80 GB) | Same as `colab-l4` | `65536` |
+| `colab-t4` | Colab T4 (15 GB free) | `Qwen/Qwen2.5-Coder-7B-Instruct-GGUF` (`Q4_K_M`) | `32768` |
+| `kaggle-t4` | Kaggle T4 (free) | Same as `colab-t4` *(requires `kaggle` CLI + kernel slug)* | `32768` |
+| `auto` | L4 if balance ≥ `5.0` | Falls back to `colab-t4` on low balance or L4 HTTP 503 | — |
+
+Customize models, ports, thresholds, or idle timeout in `~/.config/gpu-llm/config.env` (copied from `config.env.example`).
+
+## Kaggle note
+
+`kaggle-t4` checks for the `kaggle` CLI, `~/.kaggle/kaggle.json`, and `KAGGLE_KERNEL_SLUG` and reports kernel status. Kaggle does not provide a built-in SSH proxy like `colab ssh`, so remote serving there requires a notebook kernel plus your preferred private tunnel.

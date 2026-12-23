@@ -1,0 +1,10 @@
+# Local state, logs, secrets, and user-specific config
+config.env
+*.env
+!config.env.example
+*.log
+*.pid
+active.json
+__pycache__/
+*.pyc
+.DS_Store

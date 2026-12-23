@@ -19,11 +19,30 @@ Standalone CLI for running OpenAI-compatible GGUF models on Google Colab GPUs (p
 
 ## Install
 
+### Linux
+
 ```bash
 git clone https://github.com/theAfricanQuant/gpu-llm.git
 cd gpu-llm
 ./install.sh
 ```
+
+### macOS
+
+```bash
+brew install jq
+git clone https://github.com/theAfricanQuant/gpu-llm.git
+cd gpu-llm
+./install.sh
+```
+
+*(Everything heavy runs on the Linux Colab VM. `setsid` and `timeout` are already guarded in `gpu-llm`.)*
+
+### Windows
+
+- **WSL2 (recommended):** Install Ubuntu via `wsl --install`, install `jq`, `curl`, `openssh-client`, and the `colab` CLI inside WSL, generate an SSH key (`ssh-keygen -t ed25519`), then run the Linux install steps above. Windows apps can reach `http://127.0.0.1:1236/v1` directly through WSL2 localhost forwarding.
+- **Git Bash (workaround, untested):** Install `jq` (`winget install jqlang.jq`), ensure `colab` and `ssh` are on your `PATH`, and run `gpu-llm` from Git Bash. `setsid` is absent so background detachment/cleanup behaves less reliably than WSL2.
+- **Native PowerShell/CMD:** Not supported directly (the CLI is Bash-based). Use WSL2 or Git Bash.
 
 ## Usage
 

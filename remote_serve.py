@@ -26,7 +26,7 @@ MIN_FREE_VRAM_GB = float(os.environ.get("MIN_FREE_VRAM_GB", "12.0"))
 PARALLEL = int(os.environ.get("PARALLEL", "1"))
 KV_CACHE_TYPE = os.environ.get("KV_CACHE_TYPE", "q8_0")
 
-WORK_DIR = "/content/gpu-llm"
+WORK_DIR = "/content/external-gpu"
 MODEL_DIR = os.path.join(WORK_DIR, "models", MODEL_REPO.replace("/", "__"))
 LOG_FILE = os.path.join(WORK_DIR, "llama-server.log")
 PID_FILE = os.path.join(WORK_DIR, "llama-server.pid")
@@ -71,7 +71,7 @@ def ensure_llama_server() -> str:
     try:
         req = urllib.request.Request(
             "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10",
-            headers={"User-Agent": "gpu-llm-bootstrap"},
+            headers={"User-Agent": "external-gpu-bootstrap"},
         )
         import json
 
@@ -197,7 +197,7 @@ def download_model() -> str:
 
 
 def start_server(llama_bin: str, model_path: str) -> None:
-    # Stop any previous gpu-llm llama-server instance on this VM only.
+    # Stop any previous external-gpu llama-server instance on this VM only.
     if os.path.exists(PID_FILE):
         try:
             old_pid = int(open(PID_FILE).read().strip())

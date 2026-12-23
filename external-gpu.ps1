@@ -1,16 +1,16 @@
 <#
 .SYNOPSIS
-  Auto-detecting Windows wrapper for gpu-llm.
+  Auto-detecting Windows wrapper for external-gpu.
 
 .DESCRIPTION
-  1. Prefers WSL2 (forwards directly to `gpu-llm` inside WSL).
+  1. Prefers WSL2 (forwards directly to `external-gpu` inside WSL).
   2. Falls back to Git Bash if installed (warns clearly if `jq` is missing).
   3. Otherwise prints the single command to install WSL2 (`wsl --install`).
 
 .EXAMPLE
-  .\gpu-llm.ps1 ensure auto
-  .\gpu-llm.ps1 status --json
-  .\gpu-llm.ps1 stop
+  .\external-gpu.ps1 ensure auto
+  .\external-gpu.ps1 status --json
+  .\external-gpu.ps1 stop
 #>
 
 $ErrorActionPreference = "Stop"
@@ -28,15 +28,15 @@ $wslCmd = Get-Command wsl.exe -ErrorAction SilentlyContinue
 if ($wslCmd) {
   $distros = (& wsl.exe -l -q 2>$null | Where-Object { $_.Trim() -ne "" })
   if ($distros) {
-    & wsl.exe bash -lc "command -v gpu-llm >/dev/null 2>&1" | Out-Null
+    & wsl.exe bash -lc "command -v external-gpu >/dev/null 2>&1" | Out-Null
     if ($LASTEXITCODE -eq 0) {
-      & wsl.exe bash -lc "gpu-llm $QuotedArgs"
+      & wsl.exe bash -lc "external-gpu $QuotedArgs"
       exit $LASTEXITCODE
     }
-    Write-Host "WSL2 is installed, but 'gpu-llm' is not installed inside WSL yet." -ForegroundColor Yellow
+    Write-Host "WSL2 is installed, but 'external-gpu' is not installed inside WSL yet." -ForegroundColor Yellow
     Write-Host "Run this once inside WSL (Ubuntu):"
     Write-Host "  sudo apt update && sudo apt install -y jq curl openssh-client"
-    Write-Host "  git clone https://github.com/theAfricanQuant/gpu-llm.git && cd gpu-llm && ./install.sh"
+    Write-Host "  git clone https://github.com/theAfricanQuant/external-gpu.git && cd external-gpu && ./install.sh"
     Write-Host "  # Also make sure the 'colab' CLI is installed and ~/.ssh/id_ed25519.pub exists."
     exit 1
   }
@@ -62,9 +62,9 @@ if ($gitBash) {
     Write-Host "  winget install jqlang.jq"
     exit 1
   }
-  $scriptPath = (Join-Path $PSScriptRoot "gpu-llm") -replace "\\", "/"
+  $scriptPath = (Join-Path $PSScriptRoot "external-gpu") -replace "\\", "/"
   $quotedScript = Quote-BashArg $scriptPath
-  Write-Host "[gpu-llm.ps1] Using Git Bash (WSL2 is recommended for reliable background cleanup)." -ForegroundColor DarkGray
+  Write-Host "[external-gpu.ps1] Using Git Bash (WSL2 is recommended for reliable background cleanup)." -ForegroundColor DarkGray
   & $gitBash -lc "$quotedScript $QuotedArgs"
   exit $LASTEXITCODE
 }
@@ -76,5 +76,5 @@ Write-Host "  wsl --install"
 Write-Host ""
 Write-Host "After rebooting, run this inside Ubuntu:"
 Write-Host "  sudo apt update && sudo apt install -y jq curl openssh-client"
-Write-Host "  git clone https://github.com/theAfricanQuant/gpu-llm.git && cd gpu-llm && ./install.sh"
+Write-Host "  git clone https://github.com/theAfricanQuant/external-gpu.git && cd external-gpu && ./install.sh"
 exit 1

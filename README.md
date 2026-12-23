@@ -1,4 +1,4 @@
-# external-gpu (formerly `gpu-llm`)
+# external-gpu
 
 Standalone CLI for running OpenAI-compatible GGUF models on external GPUs (Google Colab paid `L4` / `A100`, free `T4` fallback, and optional Kaggle `T4`) over a **private SSH port-forward** — no LM Studio, no Bionic, no LM Link, and no public tunnels.
 
@@ -6,7 +6,6 @@ Provides intuitive provider commands backed by one single script:
 - **`colab-gpu`** — Google Colab (`--paid`, `--free`, `--gpu L4|A100|T4`, `--model <key>`, `--wait`)
 - **`kaggle-gpu`** — Kaggle (`--free`, `--gpu T4`, `--model <key>`)
 - **`external-gpu`** — provider-agnostic entry point (`auto`, `status`, `stop`, `profiles`, `models`)
-- **`gpu-llm`** — backwards-compatible alias symlinked to `external-gpu`
 
 > **Status:** End-to-end verified on **Colab T4** (`llama-server` prebuilt CUDA binary, single-file GGUF download, private `colab ssh` tunnel, `/health`, idempotent `ensure`, `/v1/models`, `/v1/chat/completions`, and clean `stop`). `colab-l4` uses the exact same flow; L4 was temporarily HTTP 503 during testing.
 
@@ -47,9 +46,9 @@ cd external-gpu
 ### Windows
 
 - **WSL2 (recommended):** Install Ubuntu via `wsl --install`, install `jq`, `curl`, `openssh-client`, and the **Linux** `colab` CLI (`uv tool install google-colab-cli && colab usage`) inside WSL, generate an SSH key (`ssh-keygen -t ed25519`), then run the Linux install steps above. Windows apps can reach `http://127.0.0.1:1236/v1` directly through WSL2 localhost forwarding.
-- **PowerShell wrapper:** Use `.\gpu-llm.ps1 ensure auto` to auto-detect WSL2 first and fall back to Git Bash if installed.
+- **PowerShell wrapper:** Use `.\external-gpu.ps1 ensure auto` to auto-detect WSL2 first and fall back to Git Bash if installed.
 - **Git Bash (workaround, untested):** Install `jq` (`winget install jqlang.jq`) and the Windows `colab` CLI (`winget install astral-sh.uv && uv tool install google-colab-cli`), ensure `ssh` is on your `PATH`, and run `./external-gpu` from Git Bash. `setsid` is absent so background detachment/cleanup behaves less reliably than WSL2.
-- **Native PowerShell/CMD:** Not supported directly (the CLI is Bash-based). Use `.\gpu-llm.ps1` with WSL2 or Git Bash.
+- **Native PowerShell/CMD:** Not supported directly (the CLI is Bash-based). Use `.\external-gpu.ps1` with WSL2 or Git Bash.
 
 ## Usage
 
@@ -74,7 +73,6 @@ external-gpu models
 eval "$(external-gpu env)"                # http://127.0.0.1:1236/v1, API key: local
 ```
 
-*(Legacy `gpu-llm ...` commands continue to work identically via symlink.)*
 
 ## Profiles
 
@@ -86,7 +84,7 @@ eval "$(external-gpu env)"                # http://127.0.0.1:1236/v1, API key: l
 | `kaggle-t4` | Kaggle T4 (free) | Same as `colab-t4` *(requires `kaggle` CLI + kernel slug)* | `32768` |
 | `auto` | L4 if balance ≥ `5.0` | Falls back to `colab-t4` on low balance or L4 HTTP 503 | — |
 
-Customize models, ports, thresholds, or idle timeout in `~/.config/gpu-llm/config.env` (copied from `config.env.example`).
+Customize models, ports, thresholds, or idle timeout in `~/.config/external-gpu/config.env` (copied from `config.env.example`).
 
 ## Kaggle note
 

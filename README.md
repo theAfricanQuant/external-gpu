@@ -28,11 +28,13 @@ cd gpu-llm
 ## Usage
 
 ```bash
-# List profiles and default models
+# List profiles and built-in model keys
 gpu-llm profiles
+gpu-llm models
 
-# Start default paid L4 (or `auto` to downgrade to T4 on low balance / HTTP 503)
+# Start default paid L4 (or `auto` to walk FALLBACK_CHAIN on low balance / HTTP 503)
 gpu-llm start colab-l4
+gpu-llm start colab-l4 --model inkling-2-mini
 gpu-llm start colab-l4 --wait   # keep retrying every 30s until L4 allocates (never downgrades)
 gpu-llm ensure auto
 

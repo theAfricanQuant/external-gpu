@@ -36,6 +36,13 @@ FREE_MODEL_QUANT="${FREE_MODEL_QUANT:-Q4_K_M}"
 FREE_MODEL_ALIAS="${FREE_MODEL_ALIAS:-qwen2.5-coder-7b-instruct}"
 FREE_CONTEXT_LENGTH="${FREE_CONTEXT_LENGTH:-32768}"
 
+INKLING_MODEL_REPO="${INKLING_MODEL_REPO:-lmstudio-community/Inkling-2-Mini-GGUF}"
+INKLING_MODEL_QUANT="${INKLING_MODEL_QUANT:-Q4_K_M}"
+INKLING_MODEL_ALIAS="${INKLING_MODEL_ALIAS:-inkling-2-mini}"
+INKLING_CONTEXT_LENGTH="${INKLING_CONTEXT_LENGTH:-32768}"
+
+FALLBACK_CHAIN="${FALLBACK_CHAIN:-colab-l4:qwen4,colab-t4:qwen2.5-coder-7b}"
+
 KAGGLE_KERNEL_SLUG="${KAGGLE_KERNEL_SLUG:-}"
 
 is_pid_alive() {
@@ -199,18 +206,85 @@ write_active_state() {
     >"$ACTIVE_STATE_FILE"
 }
 
+apply_model_override() {
+  local key="$1"
+  case "$key" in
+    qwen4)
+      P_REPO="$PAID_MODEL_REPO"
+      P_QUANT="$PAID_MODEL_QUANT"
+      P_ALIAS="$PAID_MODEL_ALIAS"
+      P_CTX="$PAID_CONTEXT_LENGTH"
+      ;;
+    inkling-2-mini|inkling)
+      P_REPO="$INKLING_MODEL_REPO"
+      P_QUANT="$INKLING_MODEL_QUANT"
+      P_ALIAS="$INKLING_MODEL_ALIAS"
+      P_CTX="$INKLING_CONTEXT_LENGTH"
+      ;;
+    qwen2.5-coder-7b|qwen2.5|coder-7b)
+      P_REPO="$FREE_MODEL_REPO"
+      P_QUANT="$FREE_MODEL_QUANT"
+      P_ALIAS="$FREE_MODEL_ALIAS"
+      P_CTX="$FREE_CONTEXT_LENGTH"
+      ;;
+    *)
+      echo "ERROR: unknown model key '$key'. Run: gpu-llm models" >&2
+      exit 2
+      ;;
+  esac
+}
+
 cmd_start() {
   local req="$DEFAULT_PROFILE"
+  local model_override=""
   local wait_gpu=0
-  for arg in "$@"; do
-    case "$arg" in
-      --wait|-w) wait_gpu=1 ;;
-      *) req="$arg" ;;
+  while (( $# > 0 )); do
+    case "$1" in
+      --wait|-w) wait_gpu=1; shift ;;
+      --model|-m)
+        if (( $# < 2 )); then
+          echo "ERROR: --model requires a model key (run: gpu-llm models)" >&2
+          exit 2
+        fi
+        model_override="$2"; shift 2 ;;
+      --model=*) model_override="${1#--model=}"; shift ;;
+      *) req="$1"; shift ;;
     esac
   done
+
+  if [[ "$req" == "auto" && -z "$model_override" && "$wait_gpu" -eq 0 ]]; then
+    local bal
+    bal="$(colab_balance || echo "0")"
+    [[ -z "$bal" ]] && bal="0"
+    local can_paid=0
+    awk -v b="$bal" -v m="$MIN_BALANCE_PAID" 'BEGIN{exit !(b >= m)}' && can_paid=1
+    IFS=',' read -r -a chain <<< "$FALLBACK_CHAIN"
+    for entry in "${chain[@]}"; do
+      entry="${entry#"${entry%%[![:space:]]*}"}"
+      entry="${entry%"${entry##*[![:space:]]}"}"
+      [[ -z "$entry" ]] && continue
+      local c_profile="${entry%%:*}"
+      local c_model=""
+      [[ "$entry" == *:* ]] && c_model="${entry#*:}"
+      if (( can_paid == 0 )) && [[ "$c_profile" == "colab-l4" || "$c_profile" == "colab-a100" ]]; then
+        echo "==> Balance ($bal) < MIN_BALANCE_PAID ($MIN_BALANCE_PAID); skipping $entry"
+        continue
+      fi
+      echo "==> Fallback chain trying: $c_profile${c_model:+ (model=$c_model)}"
+      if [[ -n "$c_model" ]]; then
+        (cmd_start "$c_profile" --model "$c_model") && return 0
+      else
+        (cmd_start "$c_profile") && return 0
+      fi
+    done
+    echo "ERROR: All entries in FALLBACK_CHAIN failed: $FALLBACK_CHAIN" >&2
+    exit 1
+  fi
+
   local profile
   profile="$(resolve_profile "$req")"
   profile_vars "$profile"
+  [[ -n "$model_override" ]] && apply_model_override "$model_override"
 
   if [[ "$P_PROVIDER" == "kaggle" ]]; then
     if ! command -v kaggle >/dev/null 2>&1; then
@@ -309,10 +383,17 @@ cmd_start() {
 cmd_ensure() {
   local req="$DEFAULT_PROFILE"
   local extra=()
-  for arg in "$@"; do
-    case "$arg" in
-      --wait|-w) extra+=("$arg") ;;
-      *) req="$arg" ;;
+  while (( $# > 0 )); do
+    case "$1" in
+      --wait|-w) extra+=("$1"); shift ;;
+      --model|-m)
+        if (( $# < 2 )); then
+          echo "ERROR: --model requires a model key (run: gpu-llm models)" >&2
+          exit 2
+        fi
+        extra+=("$1" "$2"); shift 2 ;;
+      --model=*) extra+=("$1"); shift ;;
+      *) req="$1"; shift ;;
     esac
   done
   if health_ok; then
@@ -450,6 +531,19 @@ Available profiles (default: $DEFAULT_PROFILE | endpoint: http://127.0.0.1:${LOC
 EOF
 }
 
+cmd_models() {
+  cat <<EOF
+Built-in model catalog (use with: gpu-llm start <profile> --model <key>):
+
+  qwen4             $PAID_MODEL_REPO ($PAID_MODEL_QUANT) | ctx=$PAID_CONTEXT_LENGTH | L4/A100 (24 GB+)
+  inkling-2-mini    $INKLING_MODEL_REPO ($INKLING_MODEL_QUANT) | ctx=$INKLING_CONTEXT_LENGTH | ~17 GB, L4/A100 (24 GB+)
+  qwen2.5-coder-7b  $FREE_MODEL_REPO ($FREE_MODEL_QUANT) | ctx=$FREE_CONTEXT_LENGTH | ~4.4 GB, T4 (15 GB+)
+
+Active FALLBACK_CHAIN (used by 'auto'):
+  $FALLBACK_CHAIN
+EOF
+}
+
 cmd_env() {
   local profile
   profile="$(resolve_profile "${1:-$DEFAULT_PROFILE}")"
@@ -471,6 +565,7 @@ case "$cmd" in
   status)         cmd_status "$@" ;;
   health)         health_ok && { echo "ok"; exit 0; } || { echo "down"; exit 1; } ;;
   profiles)       cmd_profiles ;;
+  models)         cmd_models ;;
   env)            cmd_env "$@" ;;
   watchdog)       cmd_watchdog ;;
   watchdog-start) start_watchdog_bg ;;
@@ -480,18 +575,22 @@ case "$cmd" in
 Usage: gpu-llm <command> [args]
 
 Commands:
-  start [profile] [--wait]   Allocate GPU, launch llama-server, open SSH tunnel, start watchdog
+  start [profile] [--model KEY] [--wait]
+                             Allocate GPU, launch llama-server, open SSH tunnel, start watchdog
                              (--wait keeps retrying on HTTP 503 until the requested GPU allocates)
-  ensure [profile] [--wait]  Idempotent: exit 0 immediately if healthy, else start
-  stop [--all]        Stop tunnel + watchdog + gpu-llm's Colab session (--all stops ALL sessions)
-  status [--json]     Show status, endpoint, PIDs, and Colab balance (never interrupts running jobs)
-  health              Exit 0 if http://127.0.0.1:<port>/health responds OK
-  profiles            List built-in paid/free GPU + model profiles
-  env [profile]       Print OPENAI_BASE_URL / OPENAI_API_KEY / GPU_LLM_MODEL exports
-  watchdog-start      Start idle auto-stop watchdog in background
-  watchdog-stop       Stop idle auto-stop watchdog
+  ensure [profile] [--model KEY] [--wait]
+                             Idempotent: exit 0 immediately if healthy, else start
+  stop [--all]               Stop tunnel + watchdog + gpu-llm's Colab session (--all stops ALL sessions)
+  status [--json]            Show status, endpoint, PIDs, and Colab balance (never interrupts running jobs)
+  health                     Exit 0 if http://127.0.0.1:<port>/health responds OK
+  profiles                   List built-in paid/free GPU + model profiles
+  models                     List built-in model keys and active FALLBACK_CHAIN
+  env [profile]              Print OPENAI_BASE_URL / OPENAI_API_KEY / GPU_LLM_MODEL exports
+  watchdog-start             Start idle auto-stop watchdog in background
+  watchdog-stop              Stop idle auto-stop watchdog
 
 Profiles: colab-l4 (default), colab-a100, colab-t4, kaggle-t4, auto
+Models:   qwen4, inkling-2-mini, qwen2.5-coder-7b
 Config:   ~/.config/gpu-llm/config.env
 EOF
     ;;

@@ -167,9 +167,14 @@ def download_model() -> str:
     from huggingface_hub import hf_hub_download, list_repo_files
 
     files = list_repo_files(MODEL_REPO)
-    # Top-level only to avoid pulling duplicate subdirectories like v2/
+    # Top-level only to avoid pulling duplicate subdirectories like v2/ or vision mmproj files.
     all_matches = sorted(
-        f for f in files if "/" not in f and MODEL_QUANT.lower() in f.lower() and f.endswith(".gguf")
+        f
+        for f in files
+        if "/" not in f
+        and not os.path.basename(f).lower().startswith("mmproj")
+        and MODEL_QUANT.lower() in f.lower()
+        and f.endswith(".gguf")
     )
     if not all_matches:
         raise RuntimeError(f"No top-level GGUF matching '{MODEL_QUANT}' in {MODEL_REPO}")

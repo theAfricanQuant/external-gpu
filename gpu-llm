@@ -22,6 +22,8 @@ MIN_BALANCE_PAID="${MIN_BALANCE_PAID:-5.0}"
 DEFAULT_PROFILE="${DEFAULT_PROFILE:-colab-l4}"
 IDLE_STOP_MIN="${IDLE_STOP_MIN:-20}"
 POLL_SEC="${POLL_SEC:-60}"
+RETRY_DELAY_SEC="${RETRY_DELAY_SEC:-30}"
+MAX_RETRIES="${MAX_RETRIES:-0}"
 
 PAID_MODEL_REPO="${PAID_MODEL_REPO:-OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF}"
 PAID_MODEL_QUANT="${PAID_MODEL_QUANT:-UD-Q3_K_XL}"
@@ -198,7 +200,14 @@ write_active_state() {
 }
 
 cmd_start() {
-  local req="${1:-$DEFAULT_PROFILE}"
+  local req="$DEFAULT_PROFILE"
+  local wait_gpu=0
+  for arg in "$@"; do
+    case "$arg" in
+      --wait|-w) wait_gpu=1 ;;
+      *) req="$arg" ;;
+    esac
+  done
   local profile
   profile="$(resolve_profile "$req")"
   profile_vars "$profile"
@@ -234,14 +243,28 @@ cmd_start() {
     echo "==> Reusing existing active Colab session '$SESSION'."
   else
     echo "==> Allocating Colab session '$SESSION' on GPU '$P_GPU'..."
-    if ! colab new --gpu "$P_GPU" -s "$SESSION"; then
+    local attempt=0
+    while true; do
+      attempt=$((attempt + 1))
+      if colab new --gpu "$P_GPU" -s "$SESSION"; then
+        break
+      fi
+      if (( wait_gpu == 1 )); then
+        if (( MAX_RETRIES > 0 && attempt >= MAX_RETRIES )); then
+          echo "ERROR: Giving up on $P_GPU after $attempt attempt(s) (MAX_RETRIES=$MAX_RETRIES)." >&2
+          exit 1
+        fi
+        echo "[$(date -Is)] Attempt #$attempt failed to allocate $P_GPU; retrying in ${RETRY_DELAY_SEC}s (Ctrl+C to stop)..."
+        sleep "$RETRY_DELAY_SEC"
+        continue
+      fi
       if [[ "$req" == "auto" && "$profile" == "colab-l4" ]]; then
         echo "==> L4 allocation failed; auto-downgrading to colab-t4..."
         cmd_start "colab-t4"
         return $?
       fi
       exit 1
-    fi
+    done
   fi
 
   echo "==> Bootstrapping llama-server on '$SESSION' (no Bionic / no LM Link)..."
@@ -284,12 +307,19 @@ cmd_start() {
 }
 
 cmd_ensure() {
-  local req="${1:-$DEFAULT_PROFILE}"
+  local req="$DEFAULT_PROFILE"
+  local extra=()
+  for arg in "$@"; do
+    case "$arg" in
+      --wait|-w) extra+=("$arg") ;;
+      *) req="$arg" ;;
+    esac
+  done
   if health_ok; then
     echo "==> gpu-llm is already healthy at http://127.0.0.1:${LOCAL_PORT}/v1"
     exit 0
   fi
-  cmd_start "$req"
+  cmd_start "$req" "${extra[@]}"
 }
 
 cmd_stop() {
@@ -450,8 +480,9 @@ case "$cmd" in
 Usage: gpu-llm <command> [args]
 
 Commands:
-  start [profile]     Allocate GPU, launch llama-server, open private SSH tunnel, start watchdog
-  ensure [profile]    Idempotent: exit 0 immediately if healthy, else start
+  start [profile] [--wait]   Allocate GPU, launch llama-server, open SSH tunnel, start watchdog
+                             (--wait keeps retrying on HTTP 503 until the requested GPU allocates)
+  ensure [profile] [--wait]  Idempotent: exit 0 immediately if healthy, else start
   stop [--all]        Stop tunnel + watchdog + gpu-llm's Colab session (--all stops ALL sessions)
   status [--json]     Show status, endpoint, PIDs, and Colab balance (never interrupts running jobs)
   health              Exit 0 if http://127.0.0.1:<port>/health responds OK

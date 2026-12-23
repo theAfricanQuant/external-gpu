@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CONFIG_FILE="${CONFIG_FILE:-$HOME/.config/gpu-llm/config.env}"
-REMOTE_SERVE="${REMOTE_SERVE:-$HOME/.config/gpu-llm/remote_serve.py}"
-STATE_DIR="${STATE_DIR:-$HOME/.local/state/gpu-llm}"
+CONFIG_FILE="${CONFIG_FILE:-$HOME/.config/external-gpu/config.env}"
+REMOTE_SERVE="${REMOTE_SERVE:-$HOME/.config/external-gpu/remote_serve.py}"
+STATE_DIR="${STATE_DIR:-$HOME/.local/state/external-gpu}"
 TUNNEL_PID_FILE="$STATE_DIR/tunnel.pid"
 TUNNEL_LOG_FILE="$STATE_DIR/tunnel.log"
 WATCHDOG_PID_FILE="$STATE_DIR/watchdog.pid"
@@ -15,7 +15,7 @@ mkdir -p "$STATE_DIR"
 # shellcheck disable=SC1090
 [[ -f "$CONFIG_FILE" ]] && source "$CONFIG_FILE"
 
-SESSION="${SESSION:-gpu-llm}"
+SESSION="${SESSION:-external-gpu}"
 LOCAL_PORT="${LOCAL_PORT:-1236}"
 REMOTE_PORT="${REMOTE_PORT:-8089}"
 MIN_BALANCE_PAID="${MIN_BALANCE_PAID:-5.0}"
@@ -152,7 +152,7 @@ profile_vars() {
       P_CTX="$FREE_CONTEXT_LENGTH"
       ;;
     *)
-      echo "ERROR: unknown profile '$profile'. Run: gpu-llm profiles" >&2
+      echo "ERROR: unknown profile '$profile'. Run: external-gpu profiles" >&2
       exit 2
       ;;
   esac
@@ -238,7 +238,7 @@ apply_model_override() {
       P_CTX="$FREE_CONTEXT_LENGTH"
       ;;
     *)
-      echo "ERROR: unknown model key '$key'. Run: gpu-llm models" >&2
+      echo "ERROR: unknown model key '$key'. Run: external-gpu models" >&2
       exit 2
       ;;
   esac
@@ -419,7 +419,7 @@ cmd_start() {
   echo "    Base URL: http://127.0.0.1:${LOCAL_PORT}/v1"
   echo "    Model:    $P_ALIAS"
   echo "    API key:  local"
-  echo "    Stop:     gpu-llm stop"
+  echo "    Stop:     external-gpu stop"
 }
 
 cmd_ensure() {
@@ -578,7 +578,7 @@ EOF
 
 cmd_models() {
   cat <<EOF
-Built-in model catalog (use with: gpu-llm start <profile> --model <key>):
+Built-in model catalog (use with: external-gpu start <profile> --model <key>):
 
   qwen4             $PAID_MODEL_REPO ($PAID_MODEL_QUANT) | ctx=$PAID_CONTEXT_LENGTH | L4/A100 (24 GB+)
   inkling-2-mini    $INKLING_MODEL_REPO ($INKLING_MODEL_QUANT) | ctx=$INKLING_CONTEXT_LENGTH | ~17 GB, L4/A100 (24 GB+)
@@ -596,7 +596,7 @@ cmd_env() {
   cat <<EOF
 export OPENAI_BASE_URL="http://127.0.0.1:${LOCAL_PORT}/v1"
 export OPENAI_API_KEY="local"
-export GPU_LLM_MODEL="$P_ALIAS"
+export EXTERNAL_GPU_MODEL="$P_ALIAS"
 EOF
 }
 
@@ -630,7 +630,6 @@ case "$cmd" in
 Usage: external-gpu <command> [args]
        colab-gpu    <command> [--paid|--free|--gpu L4|A100|T4] [--model KEY] [--wait]
        kaggle-gpu   <command> [--free|--gpu T4] [--model KEY]
-       gpu-llm      <command> [args]  (backwards-compatible alias)
 
 Commands:
   start [profile] [--paid|--free|--gpu GPU] [--model KEY] [--wait]
@@ -643,17 +642,17 @@ Commands:
   health                     Exit 0 if http://127.0.0.1:<port>/health responds OK
   profiles                   List built-in paid/free GPU + model profiles
   models                     List built-in model keys and active FALLBACK_CHAIN
-  env [profile]              Print OPENAI_BASE_URL / OPENAI_API_KEY / GPU_LLM_MODEL exports
+  env [profile]              Print OPENAI_BASE_URL / OPENAI_API_KEY / EXTERNAL_GPU_MODEL exports
   watchdog-start             Start idle auto-stop watchdog in background
   watchdog-stop              Stop idle auto-stop watchdog
 
 Profiles: colab-l4 (default), colab-a100, colab-t4, kaggle-t4, auto
 Models:   qwen4, inkling-2-mini, qwen2.5-coder-7b
-Config:   ~/.config/gpu-llm/config.env
+Config:   ~/.config/external-gpu/config.env
 EOF
     ;;
   *)
-    echo "Unknown command: $cmd (try: gpu-llm help)" >&2
+    echo "Unknown command: $cmd (try: external-gpu help)" >&2
     exit 2
     ;;
 esac

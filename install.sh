@@ -7,9 +7,13 @@ CFG_DIR="$HOME/.config/gpu-llm"
 
 mkdir -p "$BIN_DIR" "$CFG_DIR"
 
-ln -sf "$REPO_DIR/gpu-llm" "$BIN_DIR/gpu-llm"
+chmod +x "$REPO_DIR/external-gpu" "$REPO_DIR/colab-gpu" "$REPO_DIR/kaggle-gpu" "$REPO_DIR/remote_serve.py"
+
+ln -sf "$REPO_DIR/external-gpu" "$BIN_DIR/external-gpu"
+ln -sf "$REPO_DIR/colab-gpu"    "$BIN_DIR/colab-gpu"
+ln -sf "$REPO_DIR/kaggle-gpu"   "$BIN_DIR/kaggle-gpu"
+ln -sf "$REPO_DIR/external-gpu" "$BIN_DIR/gpu-llm"  # backwards-compatible alias
 ln -sf "$REPO_DIR/remote_serve.py" "$CFG_DIR/remote_serve.py"
-chmod +x "$REPO_DIR/gpu-llm" "$REPO_DIR/remote_serve.py"
 
 if [[ ! -f "$CFG_DIR/config.env" ]]; then
   cp "$REPO_DIR/config.env.example" "$CFG_DIR/config.env"
@@ -19,6 +23,9 @@ else
 fi
 
 echo "Installed:"
-echo "  $BIN_DIR/gpu-llm -> $REPO_DIR/gpu-llm"
+echo "  $BIN_DIR/external-gpu -> $REPO_DIR/external-gpu"
+echo "  $BIN_DIR/colab-gpu    -> $REPO_DIR/colab-gpu"
+echo "  $BIN_DIR/kaggle-gpu   -> $REPO_DIR/kaggle-gpu"
+echo "  $BIN_DIR/gpu-llm      -> $REPO_DIR/external-gpu (alias)"
 echo "  $CFG_DIR/remote_serve.py -> $REPO_DIR/remote_serve.py"
-echo "Run 'gpu-llm help' to verify."
+echo "Run 'external-gpu help' or 'colab-gpu help' to verify."

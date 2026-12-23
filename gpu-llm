@@ -70,6 +70,16 @@ stop_pid_file() {
   rm -f "$f"
 }
 
+require_colab() {
+  if ! command -v colab >/dev/null 2>&1; then
+    echo "ERROR: 'colab' CLI not found on PATH." >&2
+    echo "Install it with:" >&2
+    echo "  curl -LsSf https://astral.sh/uv/install.sh | sh && uv tool install google-colab-cli" >&2
+    echo "  colab usage   # signs in with your Google/Colab account" >&2
+    exit 3
+  fi
+}
+
 colab_balance() {
   colab usage 2>/dev/null | awk -F': ' '/Current balance:/ {print $2}' | awk '{print $1}' | head -n1
 }
@@ -308,6 +318,7 @@ cmd_start() {
   fi
 
   local bal rate
+  require_colab
   bal="$(colab_balance || echo "unknown")"
   rate="$(colab_usage_rate || echo "unknown")"
   echo "==> Profile: $profile | GPU: $P_GPU | Session: $SESSION | Balance: ${bal} (rate: ${rate})"
@@ -404,6 +415,7 @@ cmd_ensure() {
 }
 
 cmd_stop() {
+  require_colab
   local all=0
   [[ "${1:-}" == "--all" ]] && all=1
   stop_pid_file "$WATCHDOG_PID_FILE" "idle watchdog"
@@ -434,10 +446,12 @@ cmd_status() {
   tunnel_pid="$(is_pid_alive "$TUNNEL_PID_FILE" || true)"
   watchdog_pid="$(is_pid_alive "$WATCHDOG_PID_FILE" || true)"
   local active="false"
-  session_is_active && active="true"
-  local bal rate
-  bal="$(colab_balance || echo "unknown")"
-  rate="$(colab_usage_rate || echo "unknown")"
+  local bal="colab-not-installed" rate="unknown"
+  if command -v colab >/dev/null 2>&1; then
+    session_is_active && active="true"
+    bal="$(colab_balance || echo "unknown")"
+    rate="$(colab_usage_rate || echo "unknown")"
+  fi
 
   if (( as_json == 1 )); then
     local meta="{}"

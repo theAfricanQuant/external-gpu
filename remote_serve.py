@@ -20,10 +20,11 @@ MODEL_REPO = os.environ.get(
 )
 MODEL_QUANT = os.environ.get("MODEL_QUANT", "UD-Q3_K_XL")
 MODEL_ALIAS = os.environ.get("MODEL_ALIAS", "qwen4-35b-a3b-uncensored-heretic-v3")
-CONTEXT_LENGTH = int(os.environ.get("CONTEXT_LENGTH", "65536"))
+CONTEXT_LENGTH = int(os.environ.get("CONTEXT_LENGTH", "98304"))
 REMOTE_PORT = int(os.environ.get("REMOTE_PORT", "8089"))
 MIN_FREE_VRAM_GB = float(os.environ.get("MIN_FREE_VRAM_GB", "12.0"))
 PARALLEL = int(os.environ.get("PARALLEL", "1"))
+KV_CACHE_TYPE = os.environ.get("KV_CACHE_TYPE", "q8_0")
 
 WORK_DIR = "/content/gpu-llm"
 MODEL_DIR = os.path.join(WORK_DIR, "models", MODEL_REPO.replace("/", "__"))
@@ -216,6 +217,12 @@ def start_server(llama_bin: str, model_path: str) -> None:
         "999",
         "--parallel",
         str(PARALLEL),
+        "-fa",
+        "on",
+        "-ctk",
+        KV_CACHE_TYPE,
+        "-ctv",
+        KV_CACHE_TYPE,
         "--metrics",
     ]
     print(f"Starting: {' '.join(cmd)}", flush=True)

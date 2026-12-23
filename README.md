@@ -50,8 +50,8 @@ gpu-llm stop
 
 | Profile | GPU | Default Model | Context |
 |---|---|---|---|
-| `colab-l4` (default) | Colab L4 (24 GB paid) | `OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF` (`UD-Q3_K_XL`) | `65536` |
-| `colab-a100` | Colab A100 (40/80 GB) | Same as `colab-l4` | `65536` |
+| `colab-l4` (default) | Colab L4 (24 GB paid) | `OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF` (`UD-Q3_K_XL`) | `98304` (`q8_0` KV) |
+| `colab-a100` | Colab A100 (40/80 GB) | Same as `colab-l4` | `98304` (`q8_0` KV) |
 | `colab-t4` | Colab T4 (15 GB free) | `Qwen/Qwen2.5-Coder-7B-Instruct-GGUF` (`Q4_K_M`) | `32768` |
 | `kaggle-t4` | Kaggle T4 (free) | Same as `colab-t4` *(requires `kaggle` CLI + kernel slug)* | `32768` |
 | `auto` | L4 if balance ≥ `5.0` | Falls back to `colab-t4` on low balance or L4 HTTP 503 | — |

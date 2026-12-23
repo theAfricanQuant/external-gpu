@@ -12,15 +12,15 @@ Provides intuitive provider commands backed by one single script:
 
 ## Why
 
-- **Agent-friendly overnight lifecycle:** Any agent (`agy`, `pi`, OpenCode, Hermes, scripts) can call `gpu-llm ensure auto` to start/reuse compute, `gpu-llm status --json` to inspect state, and `gpu-llm stop` to shut down when finished so compute units aren't wasted.
-- **Automatic paid → free downgrade:** Uses `colab-l4` (35B Qwen4 GGUF) when your Colab balance is above `MIN_BALANCE_PAID`, and falls back to `colab-t4` (7B Qwen2.5-Coder GGUF) if balance is low or L4 returns HTTP 503 under `auto`.
-- **Private transport:** Uses `colab ssh --proxy-mode` + OpenSSH `-L 127.0.0.1:1236:127.0.0.1:8080`. No desktop app, no pairing codes, no public URL.
+- **Agent-friendly overnight lifecycle:** Any agent (`agy`, `pi`, OpenCode, Hermes, scripts) can call `external-gpu ensure auto` to start/reuse compute, `external-gpu status --json` to inspect state, `external-gpu health` for a quick exit-code check, and `external-gpu stop` to shut down when finished so compute units aren't wasted.
+- **Automatic paid → free downgrade:** Walks `FALLBACK_CHAIN` (`colab-l4:qwen4,colab-t4:qwen2.5-coder-7b` by default) — uses `colab-l4` (35B Qwen4 GGUF) when your Colab balance is above `MIN_BALANCE_PAID`, and falls back to `colab-t4` (7B Qwen2.5-Coder GGUF) if balance is low or L4 returns HTTP 503 under `auto`.
+- **Private transport:** Uses `colab ssh --proxy-mode` + OpenSSH `-L 127.0.0.1:1236:127.0.0.1:8089` (remote port `8089` avoids Colab's reserved `8080`). No desktop app, no pairing codes, no public URL.
 - **Idle watchdog with hard-timeout keep-alive:** Polls `llama-server`'s `/slots` endpoint so active generation resets the idle timer, restarts dropped SSH tunnels, sends a `timeout 25`-bounded Colab kernel ping so Colab doesn't reclaim an active VM, and shuts down after `IDLE_STOP_MIN` minutes idle.
 
 ## Requirements
 
 - Linux/macOS with `bash`, `ssh`, `curl`, `jq`, and an SSH public key (`~/.ssh/id_ed25519.pub`)
-- Authenticated `colab` CLI (`colab usage` works)
+- Authenticated `colab` CLI (`uv tool install google-colab-cli && colab usage`) — `external-gpu` checks for it and prints install instructions if missing
 - Optional (for future `kaggle-t4` support): `kaggle` CLI + `~/.kaggle/kaggle.json` + `KAGGLE_KERNEL_SLUG`
 
 ## Install
@@ -28,8 +28,8 @@ Provides intuitive provider commands backed by one single script:
 ### Linux
 
 ```bash
-git clone https://github.com/theAfricanQuant/gpu-llm.git
-cd gpu-llm
+git clone https://github.com/theAfricanQuant/external-gpu.git
+cd external-gpu
 ./install.sh
 ```
 
@@ -37,18 +37,19 @@ cd gpu-llm
 
 ```bash
 brew install jq
-git clone https://github.com/theAfricanQuant/gpu-llm.git
-cd gpu-llm
+git clone https://github.com/theAfricanQuant/external-gpu.git
+cd external-gpu
 ./install.sh
 ```
 
-*(Everything heavy runs on the Linux Colab VM. `setsid` and `timeout` are already guarded in `gpu-llm`.)*
+*(Everything heavy runs on the Linux Colab VM. `setsid` and `timeout` are already guarded in `external-gpu`.)*
 
 ### Windows
 
-- **WSL2 (recommended):** Install Ubuntu via `wsl --install`, install `jq`, `curl`, `openssh-client`, and the `colab` CLI inside WSL, generate an SSH key (`ssh-keygen -t ed25519`), then run the Linux install steps above. Windows apps can reach `http://127.0.0.1:1236/v1` directly through WSL2 localhost forwarding.
-- **Git Bash (workaround, untested):** Install `jq` (`winget install jqlang.jq`), ensure `colab` and `ssh` are on your `PATH`, and run `gpu-llm` from Git Bash. `setsid` is absent so background detachment/cleanup behaves less reliably than WSL2.
-- **Native PowerShell/CMD:** Not supported directly (the CLI is Bash-based). Use WSL2 or Git Bash.
+- **WSL2 (recommended):** Install Ubuntu via `wsl --install`, install `jq`, `curl`, `openssh-client`, and the **Linux** `colab` CLI (`uv tool install google-colab-cli && colab usage`) inside WSL, generate an SSH key (`ssh-keygen -t ed25519`), then run the Linux install steps above. Windows apps can reach `http://127.0.0.1:1236/v1` directly through WSL2 localhost forwarding.
+- **PowerShell wrapper:** Use `.\gpu-llm.ps1 ensure auto` to auto-detect WSL2 first and fall back to Git Bash if installed.
+- **Git Bash (workaround, untested):** Install `jq` (`winget install jqlang.jq`) and the Windows `colab` CLI (`winget install astral-sh.uv && uv tool install google-colab-cli`), ensure `ssh` is on your `PATH`, and run `./external-gpu` from Git Bash. `setsid` is absent so background detachment/cleanup behaves less reliably than WSL2.
+- **Native PowerShell/CMD:** Not supported directly (the CLI is Bash-based). Use `.\gpu-llm.ps1` with WSL2 or Git Bash.
 
 ## Usage
 

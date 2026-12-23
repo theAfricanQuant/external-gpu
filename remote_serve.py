@@ -21,7 +21,7 @@ MODEL_REPO = os.environ.get(
 MODEL_QUANT = os.environ.get("MODEL_QUANT", "UD-Q3_K_XL")
 MODEL_ALIAS = os.environ.get("MODEL_ALIAS", "qwen4-35b-a3b-uncensored-heretic-v3")
 CONTEXT_LENGTH = int(os.environ.get("CONTEXT_LENGTH", "65536"))
-REMOTE_PORT = int(os.environ.get("REMOTE_PORT", "8080"))
+REMOTE_PORT = int(os.environ.get("REMOTE_PORT", "8089"))
 MIN_FREE_VRAM_GB = float(os.environ.get("MIN_FREE_VRAM_GB", "12.0"))
 PARALLEL = int(os.environ.get("PARALLEL", "1"))
 
@@ -66,32 +66,57 @@ def ensure_llama_server() -> str:
     os.makedirs(LLAMA_BIN_DIR, exist_ok=True)
     print("Installing llama-server (trying prebuilt binary, then cmake build)...", flush=True)
 
-    # Try prebuilt Ubuntu x64 CUDA binary via GitHub API, fallback to compiling CUDA target.
+    # Query recent releases (releases/latest may only contain nightly-tag.txt with no binaries).
     try:
         req = urllib.request.Request(
-            "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest",
+            "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10",
             headers={"User-Agent": "gpu-llm-bootstrap"},
         )
         import json
 
         with urllib.request.urlopen(req, timeout=20) as resp:
-            rel = json.loads(resp.read().decode("utf-8"))
-        asset = None
-        for a in rel.get("assets", []):
-            n = a.get("name", "").lower()
-            if "ubuntu" in n and "x64" in n and ("cuda" in n) and n.endswith((".tar.gz", ".zip")):
-                asset = a
+            releases = json.loads(resp.read().decode("utf-8"))
+
+        llama_asset = None
+        cudart_asset = None
+        for rel in releases:
+            assets = rel.get("assets", [])
+            # Prefer CUDA 12.8 x64 Ubuntu tarball (Colab default), fallback to any Ubuntu CUDA x64.
+            for preferred in ("ubuntu-cuda-12.8-x64.tar.gz", "ubuntu-cuda-"):
+                cand = next(
+                    (
+                        a
+                        for a in assets
+                        if a.get("name", "").startswith("llama-")
+                        and preferred in a.get("name", "")
+                        and "x64" in a.get("name", "")
+                        and a.get("name", "").endswith(".tar.gz")
+                    ),
+                    None,
+                )
+                if cand:
+                    llama_asset = cand
+                    tag_suffix = cand["name"].split("bin-", 1)[-1]
+                    cudart_asset = next(
+                        (
+                            a
+                            for a in assets
+                            if a.get("name", "").startswith("cudart-llama-")
+                            and tag_suffix in a.get("name", "")
+                        ),
+                        None,
+                    )
+                    break
+            if llama_asset:
                 break
-        if asset:
-            url = asset["browser_download_url"]
-            archive = os.path.join(LLAMA_BIN_DIR, asset["name"])
-            print(f"Downloading {asset['name']}...", flush=True)
-            urllib.request.urlretrieve(url, archive)
-            if archive.endswith(".tar.gz"):
+
+        if llama_asset:
+            for asset in [a for a in (llama_asset, cudart_asset) if a]:
+                archive = os.path.join(LLAMA_BIN_DIR, asset["name"])
+                print(f"Downloading {asset['name']}...", flush=True)
+                urllib.request.urlretrieve(asset["browser_download_url"], archive)
                 with tarfile.open(archive, "r:gz") as tf:
                     tf.extractall(LLAMA_BIN_DIR)
-            else:
-                subprocess.run(["unzip", "-q", "-o", archive, "-d", LLAMA_BIN_DIR], check=True)
             found = glob.glob(os.path.join(LLAMA_BIN_DIR, "**", "llama-server"), recursive=True)
             if found:
                 os.chmod(found[0], 0o755)
@@ -142,11 +167,14 @@ def download_model() -> str:
 
     files = list_repo_files(MODEL_REPO)
     # Top-level only to avoid pulling duplicate subdirectories like v2/
-    shards = sorted(
+    all_matches = sorted(
         f for f in files if "/" not in f and MODEL_QUANT.lower() in f.lower() and f.endswith(".gguf")
     )
-    if not shards:
+    if not all_matches:
         raise RuntimeError(f"No top-level GGUF matching '{MODEL_QUANT}' in {MODEL_REPO}")
+    # If repo offers both a single-file GGUF and split shards, prefer the single file.
+    single = [f for f in all_matches if "-00001-of-" not in f and "-of-" not in f]
+    shards = [single[0]] if single else all_matches
     print(f"Downloading {len(shards)} shard(s): {shards}", flush=True)
 
     paths = []
@@ -191,8 +219,11 @@ def start_server(llama_bin: str, model_path: str) -> None:
         "--metrics",
     ]
     print(f"Starting: {' '.join(cmd)}", flush=True)
+    env = os.environ.copy()
+    bin_dir = os.path.dirname(llama_bin)
+    env["LD_LIBRARY_PATH"] = f"{bin_dir}:{env.get('LD_LIBRARY_PATH', '')}".rstrip(":")
     log_f = open(LOG_FILE, "w")
-    proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True)
+    proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, start_new_session=True, env=env)
     with open(PID_FILE, "w") as f:
         f.write(str(proc.pid))
 

@@ -17,7 +17,7 @@ mkdir -p "$STATE_DIR"
 
 SESSION="${SESSION:-gpu-llm}"
 LOCAL_PORT="${LOCAL_PORT:-1236}"
-REMOTE_PORT="${REMOTE_PORT:-8080}"
+REMOTE_PORT="${REMOTE_PORT:-8089}"
 MIN_BALANCE_PAID="${MIN_BALANCE_PAID:-5.0}"
 DEFAULT_PROFILE="${DEFAULT_PROFILE:-colab-l4}"
 IDLE_STOP_MIN="${IDLE_STOP_MIN:-20}"
@@ -140,7 +140,9 @@ profile_vars() {
 
 start_tunnel_bg() {
   stop_pid_file "$TUNNEL_PID_FILE" "SSH tunnel"
-  nohup ssh \
+  local launcher=()
+  command -v setsid >/dev/null 2>&1 && launcher=(setsid)
+  "${launcher[@]}" ssh \
     -o "ProxyCommand=colab ssh --proxy-mode -s $SESSION" \
     -o "StrictHostKeyChecking=no" \
     -o "UserKnownHostsFile=/dev/null" \
@@ -149,7 +151,7 @@ start_tunnel_bg() {
     -o "ExitOnForwardFailure=yes" \
     -N \
     -L "127.0.0.1:${LOCAL_PORT}:127.0.0.1:${REMOTE_PORT}" \
-    root@colab >>"$TUNNEL_LOG_FILE" 2>&1 &
+    root@colab </dev/null >>"$TUNNEL_LOG_FILE" 2>&1 &
   local pid=$!
   echo "$pid" >"$TUNNEL_PID_FILE"
   echo "==> Started private SSH tunnel (pid $pid; 127.0.0.1:${LOCAL_PORT} -> ${SESSION}:127.0.0.1:${REMOTE_PORT})"
@@ -161,7 +163,9 @@ start_watchdog_bg() {
     return 0
   fi
   stop_pid_file "$WATCHDOG_PID_FILE" "idle watchdog"
-  nohup env \
+  local launcher=()
+  command -v setsid >/dev/null 2>&1 && launcher=(setsid)
+  "${launcher[@]}" env \
     CONFIG_FILE="$CONFIG_FILE" \
     SESSION="$SESSION" \
     LOCAL_PORT="$LOCAL_PORT" \
@@ -169,7 +173,7 @@ start_watchdog_bg() {
     IDLE_STOP_MIN="$IDLE_STOP_MIN" \
     POLL_SEC="$POLL_SEC" \
     STATE_DIR="$STATE_DIR" \
-    "$0" watchdog >>"$WATCHDOG_LOG_FILE" 2>&1 &
+    "$0" watchdog </dev/null >>"$WATCHDOG_LOG_FILE" 2>&1 &
   local pid=$!
   echo "$pid" >"$WATCHDOG_PID_FILE"
   echo "==> Started idle watchdog (pid $pid; auto-stops '${SESSION}' after ${IDLE_STOP_MIN}m idle)"

@@ -2,7 +2,7 @@
 
 Standalone CLI for running OpenAI-compatible GGUF models on Google Colab GPUs (paid `L4` / `A100` or free `T4` fallback) over a **private SSH port-forward** — no LM Studio, no Bionic, no LM Link, and no public tunnels.
 
-> **Status:** Built and syntax-checked (`bash -n`, `py_compile`, read-only CLI checks). Not yet end-to-end tested against a live Colab VM.
+> **Status:** End-to-end verified on **Colab T4** (`llama-server` prebuilt CUDA binary, single-file GGUF download, private `colab ssh` tunnel, `/health`, idempotent `ensure`, `/v1/models`, `/v1/chat/completions`, and clean `stop`). `colab-l4` uses the exact same flow; L4 was temporarily HTTP 503 during testing.
 
 ## Why
 

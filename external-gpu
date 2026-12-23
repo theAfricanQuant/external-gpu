@@ -246,21 +246,52 @@ apply_model_override() {
 
 cmd_start() {
   local req="$DEFAULT_PROFILE"
+  local req_set=0
   local model_override=""
   local wait_gpu=0
+  local provider_hint="${PROVIDER_OVERRIDE:-}"
+  local gpu_hint=""
+  local tier_hint=""
   while (( $# > 0 )); do
     case "$1" in
       --wait|-w) wait_gpu=1; shift ;;
+      --paid) tier_hint="paid"; shift ;;
+      --free) tier_hint="free"; shift ;;
+      --gpu)
+        if (( $# < 2 )); then
+          echo "ERROR: --gpu requires a value (L4, A100, T4)" >&2
+          exit 2
+        fi
+        gpu_hint="$2"; shift 2 ;;
+      --gpu=*) gpu_hint="${1#--gpu=}"; shift ;;
       --model|-m)
         if (( $# < 2 )); then
-          echo "ERROR: --model requires a model key (run: gpu-llm models)" >&2
+          echo "ERROR: --model requires a model key (run: external-gpu models)" >&2
           exit 2
         fi
         model_override="$2"; shift 2 ;;
       --model=*) model_override="${1#--model=}"; shift ;;
-      *) req="$1"; shift ;;
+      *) req="$1"; req_set=1; shift ;;
     esac
   done
+
+  # Resolve intuitive provider/tier/gpu flags into a concrete profile.
+  if (( req_set == 0 )) && [[ -n "$provider_hint$gpu_hint$tier_hint" ]]; then
+    local prov="${provider_hint:-colab}"
+    if [[ -n "$gpu_hint" ]]; then
+      local gl
+      gl="$(printf '%s' "$gpu_hint" | tr '[:upper:]' '[:lower:]')"
+      req="${prov}-${gl}"
+    elif [[ "$tier_hint" == "free" ]]; then
+      req="${prov}-t4"
+    elif [[ "$tier_hint" == "paid" ]]; then
+      req="colab-l4"
+    elif [[ "$prov" == "kaggle" ]]; then
+      req="kaggle-t4"
+    else
+      req="auto"
+    fi
+  fi
 
   if [[ "$req" == "auto" && -z "$model_override" && "$wait_gpu" -eq 0 ]]; then
     local bal
@@ -396,19 +427,19 @@ cmd_ensure() {
   local extra=()
   while (( $# > 0 )); do
     case "$1" in
-      --wait|-w) extra+=("$1"); shift ;;
-      --model|-m)
+      --wait|-w|--paid|--free) extra+=("$1"); shift ;;
+      --gpu|--model|-m)
         if (( $# < 2 )); then
-          echo "ERROR: --model requires a model key (run: gpu-llm models)" >&2
+          echo "ERROR: $1 requires a value" >&2
           exit 2
         fi
         extra+=("$1" "$2"); shift 2 ;;
-      --model=*) extra+=("$1"); shift ;;
+      --gpu=*|--model=*) extra+=("$1"); shift ;;
       *) req="$1"; shift ;;
     esac
   done
   if health_ok; then
-    echo "==> gpu-llm is already healthy at http://127.0.0.1:${LOCAL_PORT}/v1"
+    echo "==> external-gpu is already healthy at http://127.0.0.1:${LOCAL_PORT}/v1"
     exit 0
   fi
   cmd_start "$req" "${extra[@]}"
@@ -569,6 +600,16 @@ export GPU_LLM_MODEL="$P_ALIAS"
 EOF
 }
 
+# Optional leading --provider colab|kaggle (used by colab-gpu / kaggle-gpu shims).
+PROVIDER_OVERRIDE="${PROVIDER_OVERRIDE:-}"
+if [[ "${1:-}" == "--provider" && $# -ge 2 ]]; then
+  PROVIDER_OVERRIDE="$2"
+  shift 2
+elif [[ "${1:-}" == --provider=* ]]; then
+  PROVIDER_OVERRIDE="${1#--provider=}"
+  shift
+fi
+
 cmd="${1:-help}"
 shift || true
 
@@ -586,15 +627,18 @@ case "$cmd" in
   watchdog-stop)  stop_pid_file "$WATCHDOG_PID_FILE" "idle watchdog" ;;
   help|-h|--help)
     cat <<'EOF'
-Usage: gpu-llm <command> [args]
+Usage: external-gpu <command> [args]
+       colab-gpu    <command> [--paid|--free|--gpu L4|A100|T4] [--model KEY] [--wait]
+       kaggle-gpu   <command> [--free|--gpu T4] [--model KEY]
+       gpu-llm      <command> [args]  (backwards-compatible alias)
 
 Commands:
-  start [profile] [--model KEY] [--wait]
+  start [profile] [--paid|--free|--gpu GPU] [--model KEY] [--wait]
                              Allocate GPU, launch llama-server, open SSH tunnel, start watchdog
                              (--wait keeps retrying on HTTP 503 until the requested GPU allocates)
-  ensure [profile] [--model KEY] [--wait]
+  ensure [profile] [--paid|--free|--gpu GPU] [--model KEY] [--wait]
                              Idempotent: exit 0 immediately if healthy, else start
-  stop [--all]               Stop tunnel + watchdog + gpu-llm's Colab session (--all stops ALL sessions)
+  stop [--all]               Stop tunnel + watchdog + session (--all stops ALL sessions)
   status [--json]            Show status, endpoint, PIDs, and Colab balance (never interrupts running jobs)
   health                     Exit 0 if http://127.0.0.1:<port>/health responds OK
   profiles                   List built-in paid/free GPU + model profiles

@@ -1,6 +1,12 @@
-# gpu-llm
+# external-gpu (formerly `gpu-llm`)
 
-Standalone CLI for running OpenAI-compatible GGUF models on Google Colab GPUs (paid `L4` / `A100` or free `T4` fallback) over a **private SSH port-forward** — no LM Studio, no Bionic, no LM Link, and no public tunnels.
+Standalone CLI for running OpenAI-compatible GGUF models on external GPUs (Google Colab paid `L4` / `A100`, free `T4` fallback, and optional Kaggle `T4`) over a **private SSH port-forward** — no LM Studio, no Bionic, no LM Link, and no public tunnels.
+
+Provides intuitive provider commands backed by one single script:
+- **`colab-gpu`** — Google Colab (`--paid`, `--free`, `--gpu L4|A100|T4`, `--model <key>`, `--wait`)
+- **`kaggle-gpu`** — Kaggle (`--free`, `--gpu T4`, `--model <key>`)
+- **`external-gpu`** — provider-agnostic entry point (`auto`, `status`, `stop`, `profiles`, `models`)
+- **`gpu-llm`** — backwards-compatible alias symlinked to `external-gpu`
 
 > **Status:** End-to-end verified on **Colab T4** (`llama-server` prebuilt CUDA binary, single-file GGUF download, private `colab ssh` tunnel, `/health`, idempotent `ensure`, `/v1/models`, `/v1/chat/completions`, and clean `stop`). `colab-l4` uses the exact same flow; L4 was temporarily HTTP 503 during testing.
 
@@ -47,26 +53,27 @@ cd gpu-llm
 ## Usage
 
 ```bash
+# Intuitive provider commands
+colab-gpu start --paid                    # Colab L4 (Qwen4 35B, 96k q8_0 KV)
+colab-gpu start --paid --wait             # keep retrying every 30s until L4 allocates
+colab-gpu start --gpu A100 --model qwen4  # explicit GPU + model
+colab-gpu start --free                    # Colab T4 (Qwen2.5-Coder 7B)
+kaggle-gpu start --free                   # Kaggle T4 (requires kaggle CLI + kernel slug)
+
+# Provider-agnostic / auto fallback
+external-gpu ensure auto                  # walks FALLBACK_CHAIN (L4 -> T4)
+external-gpu status --json                # machine-readable status for agents
+external-gpu stop                         # clean shutdown (tunnel + watchdog + session)
+
 # List profiles and built-in model keys
-gpu-llm profiles
-gpu-llm models
-
-# Start default paid L4 (or `auto` to walk FALLBACK_CHAIN on low balance / HTTP 503)
-gpu-llm start colab-l4
-gpu-llm start colab-l4 --model inkling-2-mini
-gpu-llm start colab-l4 --wait   # keep retrying every 30s until L4 allocates (never downgrades)
-gpu-llm ensure auto
-
-# Check status (human or JSON for agents)
-gpu-llm status
-gpu-llm status --json
+external-gpu profiles
+external-gpu models
 
 # Export OpenAI-compatible env vars
-eval "$(gpu-llm env)"   # http://127.0.0.1:1236/v1, API key: local
-
-# Clean shutdown (tunnel + watchdog + gpu-llm's Colab session only)
-gpu-llm stop
+eval "$(external-gpu env)"                # http://127.0.0.1:1236/v1, API key: local
 ```
+
+*(Legacy `gpu-llm ...` commands continue to work identically via symlink.)*
 
 ## Profiles
 

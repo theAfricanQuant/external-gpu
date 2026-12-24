@@ -41,7 +41,7 @@ INKLING_MODEL_QUANT="${INKLING_MODEL_QUANT:-Q4_K_M}"
 INKLING_MODEL_ALIAS="${INKLING_MODEL_ALIAS:-inkling-2-mini}"
 INKLING_CONTEXT_LENGTH="${INKLING_CONTEXT_LENGTH:-32768}"
 
-FALLBACK_CHAIN="${FALLBACK_CHAIN:-colab-l4:qwen4,colab-t4:qwen2.5-coder-7b}"
+FALLBACK_CHAIN="${FALLBACK_CHAIN:-colab-l4:qwen4,kaggle-t4:inkling-2-mini,colab-t4:qwen2.5-coder-7b}"
 
 KAGGLE_KERNEL_SLUG="${KAGGLE_KERNEL_SLUG:-}"
 
@@ -312,9 +312,9 @@ cmd_start_kaggle() {
 EOF
 
   python3 - "$tmpl" "$kdir/serve.py" \
-    "$P_REPO" "$P_QUANT" "$P_ALIAS" "$P_CTX" "$KV_CACHE_TYPE" "$REMOTE_PORT" "$api_key" "$max_min" <<'PY'
+    "$P_REPO" "$P_QUANT" "$P_ALIAS" "$P_CTX" "$KV_CACHE_TYPE" "$REMOTE_PORT" "$api_key" "$max_min" "$IDLE_STOP_MIN" <<'PY'
 import sys, pathlib
-src, dst, repo, quant, alias, ctx, kv, port, key, max_min = sys.argv[1:]
+src, dst, repo, quant, alias, ctx, kv, port, key, max_min, idle_min = sys.argv[1:]
 text = pathlib.Path(src).read_text(encoding="utf-8")
 for k, v in {
     "__MODEL_REPO__": repo,
@@ -325,6 +325,7 @@ for k, v in {
     "__REMOTE_PORT__": port,
     "__API_KEY__": key,
     "__MAX_RUNTIME_MIN__": max_min,
+    "__IDLE_STOP_MIN__": idle_min,
 }.items():
     text = text.replace(k, v)
 pathlib.Path(dst).write_text(text, encoding="utf-8")
@@ -381,7 +382,7 @@ PY
   echo "    Model:    $P_ALIAS"
   echo "    API key:  $api_key"
   echo "    Kernel:   https://www.kaggle.com/code/${slug}"
-  echo "    Note:     Kaggle CLI has no stop command; cancel in the Kaggle UI URL above when done."
+  echo "    Note:     Auto-stops after ${IDLE_STOP_MIN}m idle (or cancel manually in Kaggle UI: ⋮ -> View versions -> ⋮ -> Cancel)."
 }
 
 cmd_start() {
@@ -574,7 +575,8 @@ cmd_stop() {
     local kslug
     kslug="$(jq -r '.session // ""' "$ACTIVE_STATE_FILE")"
     echo "==> Active session is a Kaggle kernel: $kslug"
-    echo "    Kaggle CLI v2 has no cancel-run command; cancel it in the browser:"
+    echo "    Kaggle CLI v2 has no cancel-run command; it auto-stops after ${IDLE_STOP_MIN}m idle,"
+    echo "    or cancel immediately in the browser (⋮ -> View versions -> ⋮ -> Cancel):"
     echo "    https://www.kaggle.com/code/${kslug}"
     rm -f "$ACTIVE_STATE_FILE"
     return 0

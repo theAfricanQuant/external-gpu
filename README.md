@@ -12,7 +12,7 @@ Provides intuitive provider commands backed by one single script:
 ## Why
 
 - **Agent-friendly overnight lifecycle:** Any agent (`agy`, `pi`, OpenCode, Hermes, scripts) can call `external-gpu ensure auto` to start/reuse compute, `external-gpu status --json` to inspect state, `external-gpu health` for a quick exit-code check, and `external-gpu stop` to shut down when finished so compute units aren't wasted.
-- **Automatic paid → free downgrade:** Walks `FALLBACK_CHAIN` (`colab-l4:qwen4,colab-t4:qwen2.5-coder-7b` by default) — uses `colab-l4` (35B Qwen4 GGUF) when your Colab balance is above `MIN_BALANCE_PAID`, and falls back to `colab-t4` (7B Qwen2.5-Coder GGUF) if balance is low or L4 returns HTTP 503 under `auto`.
+- **Automatic paid → free downgrade:** Walks `FALLBACK_CHAIN` (`colab-l4:qwen4,kaggle-t4:inkling-2-mini,colab-t4:qwen2.5-coder-7b` by default) — tries paid **Colab L4** (35B Qwen4), falls back to **free Kaggle T4×2** (Inkling 2 Mini, 30 GB total VRAM), and finally **Colab T4** (7B Qwen2.5-Coder).
 - **Private transport:** Uses `colab ssh --proxy-mode` + OpenSSH `-L 127.0.0.1:1236:127.0.0.1:8089` (remote port `8089` avoids Colab's reserved `8080`). No desktop app, no pairing codes, no public URL.
 - **Idle watchdog with hard-timeout keep-alive:** Polls `llama-server`'s `/slots` endpoint so active generation resets the idle timer, restarts dropped SSH tunnels, sends a `timeout 25`-bounded Colab kernel ping so Colab doesn't reclaim an active VM, and shuts down after `IDLE_STOP_MIN` minutes idle.
 
@@ -100,5 +100,5 @@ kaggle-gpu start --free
 ```
 
 - **Status:** Verified live on Kaggle **dual Tesla T4 (`2× 15 GB` VRAM, ~2.5 TB temp disk)** — unauthenticated requests return `HTTP 401`; authenticated OpenAI requests return normally.
-- **Stop:** Kaggle CLI v2 has no cancel-run endpoint; cancel the running kernel in the Kaggle UI URL printed on start/stop (`https://www.kaggle.com/code/<username>/external-gpu-serve`).
+- **Stop:** Auto-stops itself after `IDLE_STOP_MIN` minutes idle (default `20m`, polling local `/slots`). To cancel manually in Kaggle's UI: open `https://www.kaggle.com/code/<username>/external-gpu-serve` → **`⋮`** (top-right next to Download) → **View versions** → **`⋮`** on the running version → **Cancel**.
 - **Phone verification:** Required by Kaggle to enable GPU + Internet inside kernels.

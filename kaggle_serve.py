@@ -24,6 +24,7 @@ KV_CACHE_TYPE = "__KV_CACHE_TYPE__"
 REMOTE_PORT = int("__REMOTE_PORT__")
 API_KEY = "__API_KEY__"
 MAX_RUNTIME_MIN = int("__MAX_RUNTIME_MIN__")
+IDLE_STOP_MIN = int("__IDLE_STOP_MIN__")
 
 WORK_DIR = "/kaggle/working/external-gpu"
 MODEL_DIR = os.path.join("/tmp/external-gpu/models", MODEL_REPO.replace("/", "__"))
@@ -219,9 +220,15 @@ def main() -> None:
     cf_bin = install_cloudflared()
     llama_proc = start_llama(llama_bin, model_path, env)
     cf_proc, base_url = start_tunnel(cf_bin)
-    print(f"READY: serving {MODEL_ALIAS} at {base_url} for up to {MAX_RUNTIME_MIN}m", flush=True)
+    print(
+        f"READY: serving {MODEL_ALIAS} at {base_url} "
+        f"(idle_stop={IDLE_STOP_MIN}m, max_runtime={MAX_RUNTIME_MIN}m)",
+        flush=True,
+    )
 
     end_time = time.time() + MAX_RUNTIME_MIN * 60
+    idle_limit_sec = IDLE_STOP_MIN * 60
+    idle_sec = 0
     tick = 0
     try:
         while time.time() < end_time:
@@ -231,10 +238,42 @@ def main() -> None:
             if cf_proc.poll() is not None:
                 print("cloudflared exited; stopping.", flush=True)
                 break
-            tick += 1
-            if tick % 5 == 0:
-                print(f"HEARTBEAT: tick={tick} min={tick} url={base_url}", flush=True)
             time.sleep(60)
+            tick += 1
+
+            # Check local /slots to auto-stop after IDLE_STOP_MIN minutes idle.
+            if IDLE_STOP_MIN > 0:
+                busy = False
+                try:
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{REMOTE_PORT}/slots",
+                        headers={"Authorization": f"Bearer {API_KEY}"},
+                    )
+                    with urllib.request.urlopen(req, timeout=5) as r:
+                        slots = json.loads(r.read().decode("utf-8"))
+                    if isinstance(slots, list):
+                        busy = any(s.get("is_processing") is True for s in slots)
+                except Exception:
+                    busy = False
+
+                if busy:
+                    idle_sec = 0
+                    print(f"ACTIVE: min={tick} (reset idle timer)", flush=True)
+                else:
+                    idle_sec += 60
+                    if idle_sec >= idle_limit_sec:
+                        print(
+                            f"IDLE_STOP: no active requests for {IDLE_STOP_MIN}m; shutting down cleanly.",
+                            flush=True,
+                        )
+                        break
+                    if tick % 5 == 0:
+                        print(
+                            f"HEARTBEAT: min={tick} idle={idle_sec}s/{idle_limit_sec}s url={base_url}",
+                            flush=True,
+                        )
+            elif tick % 5 == 0:
+                print(f"HEARTBEAT: min={tick} url={base_url}", flush=True)
     finally:
         for p in (cf_proc, llama_proc):
             if p.poll() is None:

@@ -7,12 +7,13 @@ CFG_DIR="$HOME/.config/external-gpu"
 
 mkdir -p "$BIN_DIR" "$CFG_DIR"
 
-chmod +x "$REPO_DIR/external-gpu" "$REPO_DIR/colab-gpu" "$REPO_DIR/kaggle-gpu" "$REPO_DIR/remote_serve.py"
+chmod +x "$REPO_DIR/external-gpu" "$REPO_DIR/colab-gpu" "$REPO_DIR/kaggle-gpu" "$REPO_DIR/remote_serve.py" "$REPO_DIR/kaggle_serve.py"
 
 ln -sf "$REPO_DIR/external-gpu" "$BIN_DIR/external-gpu"
 ln -sf "$REPO_DIR/colab-gpu"    "$BIN_DIR/colab-gpu"
 ln -sf "$REPO_DIR/kaggle-gpu"   "$BIN_DIR/kaggle-gpu"
 ln -sf "$REPO_DIR/remote_serve.py" "$CFG_DIR/remote_serve.py"
+ln -sf "$REPO_DIR/kaggle_serve.py" "$CFG_DIR/kaggle_serve.py"
 
 if [[ ! -f "$CFG_DIR/config.env" ]]; then
   cp "$REPO_DIR/config.env.example" "$CFG_DIR/config.env"

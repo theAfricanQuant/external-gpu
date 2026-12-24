@@ -42,7 +42,7 @@ def check_gpu() -> None:
     print(f"GPU(s): {out}", flush=True)
 
 
-def install_llama_server() -> tuple[str, dict]:
+def install_llama_server() -> tuple[str, dict, int]:
     os.makedirs(LLAMA_BIN_DIR, exist_ok=True)
     req = urllib.request.Request(
         "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10",
@@ -114,7 +114,8 @@ def install_llama_server() -> tuple[str, dict]:
     print(f"Devices: {dev_out}", flush=True)
     if "CUDA" not in dev_out.upper() and "NVIDIA" not in dev_out.upper() and "TESLA" not in dev_out.upper():
         raise RuntimeError(f"No CUDA device visible to llama-server:\n{dev_out}")
-    return llama_bin, env
+    cuda_devices = len(re.findall(r"\bCUDA\d+\b", dev_out, re.IGNORECASE))
+    return llama_bin, env, max(cuda_devices, 1)
 
 
 def download_model() -> str:
@@ -157,7 +158,7 @@ def install_cloudflared() -> str:
     return CLOUDFLARED_BIN
 
 
-def start_llama(llama_bin: str, model_path: str, env: dict) -> subprocess.Popen:
+def start_llama(llama_bin: str, model_path: str, env: dict, cuda_devices: int) -> subprocess.Popen:
     cmd = [
         llama_bin,
         "-m", model_path,
@@ -174,6 +175,8 @@ def start_llama(llama_bin: str, model_path: str, env: dict) -> subprocess.Popen:
         "--api-key", API_KEY,
         "--metrics",
     ]
+    if cuda_devices > 1:
+        cmd.extend(["--split-mode", "layer", "--tensor-split", ",".join(["1"] * cuda_devices)])
     print(f"Starting llama-server on 127.0.0.1:{REMOTE_PORT} alias={MODEL_ALIAS} ctx={CONTEXT_LENGTH}", flush=True)
     log_f = open(LOG_FILE, "w")
     proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, env=env)
@@ -216,10 +219,10 @@ def start_tunnel(cf_bin: str) -> tuple[subprocess.Popen, str]:
 def main() -> None:
     os.makedirs(WORK_DIR, exist_ok=True)
     check_gpu()
-    llama_bin, env = install_llama_server()
+    llama_bin, env, cuda_devices = install_llama_server()
     model_path = download_model()
     cf_bin = install_cloudflared()
-    llama_proc = start_llama(llama_bin, model_path, env)
+    llama_proc = start_llama(llama_bin, model_path, env, cuda_devices)
     cf_proc, base_url = start_tunnel(cf_bin)
     print(
         f"READY: serving {MODEL_ALIAS} at {base_url} "

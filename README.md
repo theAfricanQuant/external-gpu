@@ -98,6 +98,34 @@ eval "$(external-gpu env)"                # export OPENAI_BASE_URL / OPENAI_API_
 external-gpu stop                         # clean shutdown (tunnel + watchdog + Colab session)
 ```
 
+## Wiring into Pi (Colab & Kaggle)
+
+After starting **either** Colab or Kaggle, run one command to update `~/.pi/agent/models.json` automatically (preserves your other providers):
+
+```bash
+external-gpu sync-pi
+```
+
+It writes the right provider entry and prints the exact launch command:
+
+- **Colab** (stable local URL `http://127.0.0.1:1236/v1`, key `local`):
+  ```bash
+  pi --provider external-gpu --model qwen4-35b-a3b-uncensored-heretic-v3
+  # or on Colab T4:
+  pi --provider external-gpu --model qwen2.5-coder-7b-instruct
+  ```
+- **Kaggle** (refreshes the rotated `trycloudflare` URL and per-session bearer key every run):
+  ```bash
+  pi --provider kaggle-gpu --model qwen2.5-coder-7b-instruct
+  # or with Inkling 2 Mini:
+  pi --provider kaggle-gpu --model inkling-2-mini
+  ```
+
+For **any other OpenAI-compatible client** (OpenCode, Hermes, `curl`, Python SDK), run:
+```bash
+eval "$(external-gpu env)"
+```
+
 ## Built-in models & profiles
 
 | Profile | GPU | Default Model | Context |

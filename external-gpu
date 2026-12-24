@@ -766,6 +766,59 @@ Active FALLBACK_CHAIN (used by 'auto'):
 EOF
 }
 
+cmd_sync_pi() {
+  local pi_models="${PI_MODELS_FILE:-$HOME/.pi/agent/models.json}"
+  if [[ ! -f "$ACTIVE_STATE_FILE" ]]; then
+    echo "ERROR: No active session found ($ACTIVE_STATE_FILE). Run 'external-gpu ensure auto' first." >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$pi_models")"
+  python3 - "$ACTIVE_STATE_FILE" "$pi_models" <<'PY'
+import json, pathlib, sys
+
+active = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+models_path = pathlib.Path(sys.argv[2])
+if models_path.exists():
+    data = json.loads(models_path.read_text(encoding="utf-8"))
+else:
+    data = {"providers": {}}
+data.setdefault("providers", {})
+
+provider = active.get("provider", "colab")
+model_id = active["model"]
+ctx = int(active.get("context_window", 32768))
+is_reasoning = model_id != "qwen2.5-coder-7b-instruct"
+
+if provider == "kaggle":
+    key_name = "kaggle-gpu"
+    label = f"{model_id} (Kaggle T4x2)"
+    api_key = active["api_key"]
+else:
+    key_name = "external-gpu"
+    label = f"{model_id} (Colab {active.get('gpu', 'GPU')})"
+    api_key = "local"
+
+data["providers"][key_name] = {
+    "api": "openai-completions",
+    "apiKey": api_key,
+    "baseUrl": active["base_url"],
+    "models": [
+        {
+            "contextWindow": ctx,
+            "maxTokens": 8192,
+            "id": model_id,
+            "name": label,
+            "input": ["text"],
+            "reasoning": is_reasoning,
+        }
+    ],
+}
+models_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+print(f"Synced Pi provider '{key_name}' -> {active['base_url']} (model={model_id}, ctx={ctx})")
+print(f"Launch Pi with: pi --provider {key_name} --model {model_id}")
+PY
+}
+
 cmd_env() {
   local profile
   profile="$(resolve_profile "${1:-$DEFAULT_PROFILE}")"
@@ -798,6 +851,7 @@ case "$cmd" in
   health)         health_ok && { echo "ok"; exit 0; } || { echo "down"; exit 1; } ;;
   profiles)       cmd_profiles ;;
   models)         cmd_models ;;
+  sync-pi)        cmd_sync_pi ;;
   env)            cmd_env "$@" ;;
   watchdog)       cmd_watchdog ;;
   watchdog-start) start_watchdog_bg ;;
@@ -819,6 +873,7 @@ Commands:
   health                     Exit 0 if http://127.0.0.1:<port>/health responds OK
   profiles                   List built-in paid/free GPU + model profiles
   models                     List built-in model keys and active FALLBACK_CHAIN
+  sync-pi                    Write/update the active Colab or Kaggle endpoint in ~/.pi/agent/models.json
   env [profile]              Print OPENAI_BASE_URL / OPENAI_API_KEY / EXTERNAL_GPU_MODEL exports
   watchdog-start             Start idle auto-stop watchdog in background
   watchdog-stop              Stop idle auto-stop watchdog

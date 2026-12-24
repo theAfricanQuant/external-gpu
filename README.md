@@ -8,7 +8,7 @@ Run OpenAI-compatible GGUF models on external GPUs — **Google Colab** (`L4` / 
 
 > **Status:** Verified end-to-end on **Colab L4** (`qwen4` 35B at `96k` `q8_0` KV), **Colab T4** (`qwen2.5-coder-7b`), and **Kaggle T4×2** (`qwen2.5-coder-7b` at `31 tok/s`, unauth returns `HTTP 401`).
 
-## Quick Start (New Users)
+## Quick Start
 
 ### 1. Install `uv` first
 
@@ -99,6 +99,12 @@ external-gpu stop                         # clean shutdown (tunnel + watchdog + 
 ```
 
 ## Wiring into Pi (Colab & Kaggle)
+
+`external-gpu` works with any OpenAI-compatible client. If you want to use it with **[Pi](https://github.com/earendil-works/pi)** and don't have Pi installed yet:
+
+```bash
+npm install -g @earendil-works/pi-coding-agent
+```
 
 After starting **either** Colab or Kaggle, run one command to update `~/.pi/agent/models.json` automatically (preserves your other providers):
 

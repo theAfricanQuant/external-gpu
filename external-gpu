@@ -435,11 +435,39 @@ cmd_start() {
   fi
 
   if [[ "$req" == "auto" && -z "$model_override" && "$wait_gpu" -eq 0 ]]; then
-    local bal
-    bal="$(colab_balance || echo "0")"
-    [[ -z "$bal" ]] && bal="0"
+    local has_colab=0 has_kaggle=0
+    local bal="0"
+    if command -v colab >/dev/null 2>&1; then
+      bal="$(colab_balance || echo "")"
+      if [[ -n "$bal" ]]; then
+        has_colab=1
+      else
+        bal="0"
+      fi
+    fi
+    if command -v kaggle >/dev/null 2>&1 && kaggle kernels list --mine --page-size 1 >/dev/null 2>&1; then
+      has_kaggle=1
+    fi
+
+    if (( has_colab == 0 && has_kaggle == 0 )); then
+      echo "ERROR: Neither Google Colab nor Kaggle is signed in." >&2
+      echo "Install uv, then install and sign into at least one provider:" >&2
+      echo "  curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
+      echo "  uv tool install google-colab-cli && colab usage" >&2
+      echo "  uv tool install kaggle && kaggle auth login" >&2
+      exit 3
+    elif (( has_colab == 0 && has_kaggle == 1 )); then
+      echo "==> Notice: Only Kaggle is signed in (Colab is not installed or signed in)."
+      echo "    Proceeding with Kaggle T4x2. Press Ctrl+C and run 'colab usage' if you want Colab L4."
+    elif (( has_colab == 1 && has_kaggle == 0 )); then
+      echo "==> Notice: Only Google Colab is signed in (Kaggle is not installed or signed in)."
+      echo "    Run 'kaggle auth login' anytime to enable the free Kaggle T4x2 (30 GB VRAM) fallback."
+    fi
+
     local can_paid=0
-    awk -v b="$bal" -v m="$MIN_BALANCE_PAID" 'BEGIN{exit !(b >= m)}' && can_paid=1
+    (( has_colab == 1 )) && awk -v b="$bal" -v m="$MIN_BALANCE_PAID" 'BEGIN{exit !(b >= m)}' && can_paid=1
+
+    local l4_failed=0
     IFS=',' read -r -a chain <<< "$FALLBACK_CHAIN"
     for entry in "${chain[@]}"; do
       entry="${entry#"${entry%%[![:space:]]*}"}"
@@ -448,15 +476,29 @@ cmd_start() {
       local c_profile="${entry%%:*}"
       local c_model=""
       [[ "$entry" == *:* ]] && c_model="${entry#*:}"
-      if (( can_paid == 0 )) && [[ "$c_profile" == "colab-l4" || "$c_profile" == "colab-a100" ]]; then
-        echo "==> Balance ($bal) < MIN_BALANCE_PAID ($MIN_BALANCE_PAID); skipping $entry"
+
+      if [[ "$c_profile" == colab-* && "$has_colab" -eq 0 ]]; then
         continue
+      fi
+      if [[ "$c_profile" == kaggle-* && "$has_kaggle" -eq 0 ]]; then
+        continue
+      fi
+      if (( can_paid == 0 )) && [[ "$c_profile" == "colab-l4" || "$c_profile" == "colab-a100" ]]; then
+        echo "==> Notice: Colab balance ($bal) < MIN_BALANCE_PAID ($MIN_BALANCE_PAID) or not eligible for paid GPU; skipping $entry."
+        l4_failed=1
+        continue
+      fi
+      if (( l4_failed == 1 )) && [[ "$c_profile" == "kaggle-t4" ]]; then
+        echo "==> Notice: No Colab L4 available — moving to free Kaggle T4x2 (30 GB total VRAM, larger than single Colab T4)."
       fi
       echo "==> Fallback chain trying: $c_profile${c_model:+ (model=$c_model)}"
       if [[ -n "$c_model" ]]; then
         (cmd_start "$c_profile" --model "$c_model") && return 0
       else
         (cmd_start "$c_profile") && return 0
+      fi
+      if [[ "$c_profile" == "colab-l4" || "$c_profile" == "colab-a100" ]]; then
+        l4_failed=1
       fi
     done
     echo "ERROR: All entries in FALLBACK_CHAIN failed: $FALLBACK_CHAIN" >&2

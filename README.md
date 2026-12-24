@@ -86,6 +86,19 @@ eval "$(external-gpu env)"                # http://127.0.0.1:1236/v1, API key: l
 
 Customize models, ports, thresholds, or idle timeout in `~/.config/external-gpu/config.env` (copied from `config.env.example`).
 
-## Kaggle note
+## Kaggle support (verified on T4×2)
 
-`kaggle-t4` checks for the `kaggle` CLI, `~/.kaggle/kaggle.json`, and `KAGGLE_KERNEL_SLUG` and reports kernel status. Kaggle does not provide a built-in SSH proxy like `colab ssh`, so remote serving there requires a notebook kernel plus your preferred private tunnel.
+`kaggle-gpu start --free` pushes a private Kaggle GPU kernel (`kaggle_serve.py`) that installs prebuilt CUDA `llama-server`, downloads your chosen GGUF model, and exposes it through an **auth-protected `cloudflared` quick tunnel** (per-session random bearer `--api-key`).
+
+Setup:
+```bash
+uv tool install kaggle
+kaggle auth login   # browser OAuth (no API key needed)
+# If an older ~/.kaggle/kaggle.json shadows OAuth, rename it:
+# mv ~/.kaggle/kaggle.json ~/.kaggle/kaggle.json.bak
+kaggle-gpu start --free
+```
+
+- **Status:** Verified live on Kaggle **dual Tesla T4 (`2× 15 GB` VRAM, ~2.5 TB temp disk)** — unauthenticated requests return `HTTP 401`; authenticated OpenAI requests return normally.
+- **Stop:** Kaggle CLI v2 has no cancel-run endpoint; cancel the running kernel in the Kaggle UI URL printed on start/stop (`https://www.kaggle.com/code/<username>/external-gpu-serve`).
+- **Phone verification:** Required by Kaggle to enable GPU + Internet inside kernels.

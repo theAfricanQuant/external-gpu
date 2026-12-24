@@ -244,6 +244,146 @@ apply_model_override() {
   esac
 }
 
+require_kaggle() {
+  if ! command -v kaggle >/dev/null 2>&1; then
+    echo "ERROR: 'kaggle' CLI not found on PATH." >&2
+    echo "Install it with:" >&2
+    echo "  uv tool install kaggle && kaggle auth login" >&2
+    exit 3
+  fi
+  if ! kaggle kernels list --mine --page-size 1 >/dev/null 2>&1; then
+    echo "ERROR: Kaggle CLI is not authenticated." >&2
+    echo "Run: kaggle auth login" >&2
+    if [[ -f "$HOME/.kaggle/kaggle.json" ]]; then
+      echo "NOTE: An older ~/.kaggle/kaggle.json can shadow OAuth in Kaggle CLI v2+." >&2
+      echo "      Rename it (mv ~/.kaggle/kaggle.json ~/.kaggle/kaggle.json.bak) and retry." >&2
+    fi
+    exit 3
+  fi
+}
+
+kaggle_username() {
+  kaggle config view 2>/dev/null | awk -F': ' '/^- username:/ {print $2}' | tr -d '[:space:]' | head -n1
+}
+
+cmd_start_kaggle() {
+  require_kaggle
+  local user slug
+  user="$(kaggle_username)"
+  if [[ -n "$KAGGLE_KERNEL_SLUG" ]]; then
+    slug="$KAGGLE_KERNEL_SLUG"
+  elif [[ -n "$user" ]]; then
+    slug="${user}/external-gpu-serve"
+  else
+    echo "ERROR: Could not detect Kaggle username. Set KAGGLE_KERNEL_SLUG=<user>/<slug> in $CONFIG_FILE." >&2
+    exit 3
+  fi
+
+  local kdir="$STATE_DIR/kaggle-kernel"
+  local tmpl
+  tmpl="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")" && pwd)/kaggle_serve.py"
+  [[ ! -f "$tmpl" ]] && tmpl="$HOME/.config/external-gpu/kaggle_serve.py"
+  if [[ ! -f "$tmpl" ]]; then
+    echo "ERROR: kaggle_serve.py template not found." >&2
+    exit 3
+  fi
+
+  local api_key
+  api_key="egpu-$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  local max_min="${KAGGLE_MAX_RUNTIME_MIN:-180}"
+
+  mkdir -p "$kdir"
+  cat >"$kdir/kernel-metadata.json" <<EOF
+{
+  "id": "${slug}",
+  "title": "external-gpu-serve",
+  "code_file": "serve.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
+EOF
+
+  python3 - "$tmpl" "$kdir/serve.py" \
+    "$P_REPO" "$P_QUANT" "$P_ALIAS" "$P_CTX" "$KV_CACHE_TYPE" "$REMOTE_PORT" "$api_key" "$max_min" <<'PY'
+import sys, pathlib
+src, dst, repo, quant, alias, ctx, kv, port, key, max_min = sys.argv[1:]
+text = pathlib.Path(src).read_text(encoding="utf-8")
+for k, v in {
+    "__MODEL_REPO__": repo,
+    "__MODEL_QUANT__": quant,
+    "__MODEL_ALIAS__": alias,
+    "__CONTEXT_LENGTH__": ctx,
+    "__KV_CACHE_TYPE__": kv,
+    "__REMOTE_PORT__": port,
+    "__API_KEY__": key,
+    "__MAX_RUNTIME_MIN__": max_min,
+}.items():
+    text = text.replace(k, v)
+pathlib.Path(dst).write_text(text, encoding="utf-8")
+PY
+  chmod 600 "$kdir/serve.py"
+
+  echo "==> Pushing private Kaggle GPU kernel: $slug"
+  echo "==> Model: $P_REPO ($P_QUANT) | Alias: $P_ALIAS | Context: $P_CTX"
+  kaggle kernels push -p "$kdir"
+
+  echo "==> Waiting for Kaggle kernel to boot and print EXTERNAL_GPU_URL (usually 2-4 min)..."
+  local url="" status_out="" logs_out=""
+  for i in $(seq 1 90); do
+    status_out="$(kaggle kernels status "$slug" 2>&1 || true)"
+    logs_out="$(timeout 15 kaggle kernels logs "$slug" -f 2>&1 || true)"
+    url="$(printf '%s\n' "$logs_out" | grep -oE 'EXTERNAL_GPU_URL=https://[^[:space:]]+' | tail -n1 | cut -d= -f2 || true)"
+    if [[ -n "$url" ]]; then
+      break
+    fi
+    if printf '%s' "$status_out" | grep -qiE 'error|cancel'; then
+      echo "ERROR: Kaggle kernel failed: $status_out" >&2
+      printf '%s\n' "$logs_out" | tail -n 30 >&2
+      exit 1
+    fi
+    printf '[%s] poll #%d: %s\n' "$(date +%H:%M:%S)" "$i" "$(printf '%s' "$status_out" | tr '\n' ' ' | cut -c1-100)"
+    sleep 10
+  done
+
+  if [[ -z "$url" ]]; then
+    echo "ERROR: Timed out waiting for EXTERNAL_GPU_URL from $slug" >&2
+    printf '%s\n' "$logs_out" | tail -n 30 >&2
+    exit 1
+  fi
+
+  umask 077
+  jq -n \
+    --arg profile "$profile" \
+    --arg provider "kaggle" \
+    --arg gpu "$P_GPU" \
+    --arg session "$slug" \
+    --arg model "$P_ALIAS" \
+    --arg repo "$P_REPO" \
+    --arg quant "$P_QUANT" \
+    --argjson ctx "$P_CTX" \
+    --arg base_url "$url" \
+    --arg api_key "$api_key" \
+    --arg started_at "$(date -Is)" \
+    '{profile:$profile,provider:$provider,gpu:$gpu,session:$session,model:$model,repo:$repo,quant:$quant,context_window:$ctx,base_url:$base_url,api_key:$api_key,started_at:$started_at}' \
+    >"$ACTIVE_STATE_FILE"
+
+  echo ""
+  echo "==> READY (Kaggle GPU via auth-protected cloudflared tunnel)"
+  echo "    Base URL: $url"
+  echo "    Model:    $P_ALIAS"
+  echo "    API key:  $api_key"
+  echo "    Kernel:   https://www.kaggle.com/code/${slug}"
+  echo "    Note:     Kaggle CLI has no stop command; cancel in the Kaggle UI URL above when done."
+}
+
 cmd_start() {
   local req="$DEFAULT_PROFILE"
   local req_set=0
@@ -328,24 +468,8 @@ cmd_start() {
   [[ -n "$model_override" ]] && apply_model_override "$model_override"
 
   if [[ "$P_PROVIDER" == "kaggle" ]]; then
-    if ! command -v kaggle >/dev/null 2>&1; then
-      echo "ERROR: 'kaggle' CLI is not installed." >&2
-      echo "Install with: uv tool install kaggle" >&2
-      echo "Then place your API token at ~/.kaggle/kaggle.json (chmod 600) and set KAGGLE_KERNEL_SLUG in $CONFIG_FILE." >&2
-      exit 3
-    fi
-    if [[ ! -f "$HOME/.kaggle/kaggle.json" ]]; then
-      echo "ERROR: Missing ~/.kaggle/kaggle.json API token." >&2
-      exit 3
-    fi
-    if [[ -z "$KAGGLE_KERNEL_SLUG" ]]; then
-      echo "ERROR: Set KAGGLE_KERNEL_SLUG=<username>/<kernel-slug> in $CONFIG_FILE first." >&2
-      exit 3
-    fi
-    echo "==> Checking Kaggle kernel '$KAGGLE_KERNEL_SLUG'..."
-    kaggle kernels status "$KAGGLE_KERNEL_SLUG"
-    echo "NOTE: Kaggle does not expose a native SSH tunnel like 'colab ssh'. Push your notebook kernel serving llama-server + your preferred private tunnel, then point agents at its URL."
-    exit 0
+    cmd_start_kaggle
+    return $?
   fi
 
   local bal rate
@@ -446,6 +570,15 @@ cmd_ensure() {
 }
 
 cmd_stop() {
+  if [[ -f "$ACTIVE_STATE_FILE" ]] && [[ "$(jq -r '.provider // ""' "$ACTIVE_STATE_FILE")" == "kaggle" ]]; then
+    local kslug
+    kslug="$(jq -r '.session // ""' "$ACTIVE_STATE_FILE")"
+    echo "==> Active session is a Kaggle kernel: $kslug"
+    echo "    Kaggle CLI v2 has no cancel-run command; cancel it in the browser:"
+    echo "    https://www.kaggle.com/code/${kslug}"
+    rm -f "$ACTIVE_STATE_FILE"
+    return 0
+  fi
   require_colab
   local all=0
   [[ "${1:-}" == "--all" ]] && all=1

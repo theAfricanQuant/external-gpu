@@ -167,6 +167,7 @@ def start_llama(llama_bin: str, model_path: str, env: dict) -> subprocess.Popen:
         "-c", str(CONTEXT_LENGTH),
         "-ngl", "999",
         "--parallel", "1",
+        "--jinja",
         "-fa", "on",
         "-ctk", KV_CACHE_TYPE,
         "-ctv", KV_CACHE_TYPE,

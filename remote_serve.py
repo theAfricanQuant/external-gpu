@@ -222,6 +222,7 @@ def start_server(llama_bin: str, model_path: str) -> None:
         "999",
         "--parallel",
         str(PARALLEL),
+        "--jinja",
         "-fa",
         "on",
         "-ctk",

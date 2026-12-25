@@ -523,7 +523,33 @@ cmd_start() {
   echo "==> Model:   $P_REPO ($P_QUANT) | Alias: $P_ALIAS | Context: $P_CTX"
 
   if session_is_active; then
-    echo "==> Reusing existing active Colab session '$SESSION'."
+    if health_ok; then
+      echo "==> Session '$SESSION' is ALREADY running and healthy at http://127.0.0.1:${LOCAL_PORT}/v1 (skipping reload)."
+      if ! is_pid_alive "$WATCHDOG_PID_FILE" >/dev/null; then
+        start_watchdog_bg
+      fi
+      echo "    Run 'external-gpu status' to inspect, 'external-gpu sync-pi' to wire Pi, or 'external-gpu stop' to restart fresh."
+      return 0
+    fi
+    echo "==> Reusing existing active Colab session '$SESSION' (checking SSH tunnel before reloading)..."
+    if ! is_pid_alive "$TUNNEL_PID_FILE" >/dev/null; then
+      start_tunnel_bg
+    fi
+    local tok=0
+    for _ in $(seq 1 15); do
+      if health_ok; then
+        tok=1
+        break
+      fi
+      sleep 1
+    done
+    if (( tok == 1 )); then
+      echo "==> Reconnected to already-running llama-server on '$SESSION' at http://127.0.0.1:${LOCAL_PORT}/v1!"
+      if ! is_pid_alive "$WATCHDOG_PID_FILE" >/dev/null; then
+        start_watchdog_bg
+      fi
+      return 0
+    fi
   else
     echo "==> Allocating Colab session '$SESSION' on GPU '$P_GPU'..."
     local attempt=0
@@ -565,7 +591,7 @@ cmd_start() {
 
   echo "==> Waiting for http://127.0.0.1:${LOCAL_PORT}/health ..."
   local ok=0
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 60); do
     if health_ok; then
       ok=1
       break

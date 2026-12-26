@@ -881,6 +881,63 @@ print(f"Launch Pi with: pi --provider {key_name} --model {model_id}")
 PY
 }
 
+cmd_sync_opencode() {
+  local oc_cfg="${OPENCODE_CONFIG_FILE:-$HOME/.config/opencode/opencode.json}"
+  if [[ ! -f "$ACTIVE_STATE_FILE" ]]; then
+    echo "ERROR: No active session found ($ACTIVE_STATE_FILE). Run 'external-gpu ensure auto' first." >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$oc_cfg")"
+  python3 - "$ACTIVE_STATE_FILE" "$oc_cfg" <<'PY'
+import json, pathlib, sys
+
+active = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+cfg_path = pathlib.Path(sys.argv[2])
+if cfg_path.exists():
+    data = json.loads(cfg_path.read_text(encoding="utf-8"))
+else:
+    data = {"$schema": "https://opencode.ai/config.json", "provider": {}}
+data.setdefault("provider", {})
+
+provider = active.get("provider", "colab")
+model_id = active["model"]
+ctx = int(active.get("context_window", 32768))
+
+if provider == "kaggle":
+    key_name = "kaggle-gpu"
+    prov_label = "External GPU (Kaggle T4x2)"
+    model_label = f"{model_id} (Kaggle T4x2)"
+    api_key = active["api_key"]
+else:
+    key_name = "external-gpu"
+    gpu = active.get("gpu", "GPU")
+    prov_label = f"External GPU (Colab {gpu})"
+    model_label = f"{model_id} (Colab {gpu})"
+    api_key = "local"
+
+data["provider"][key_name] = {
+    "npm": "@ai-sdk/openai-compatible",
+    "name": prov_label,
+    "options": {
+        "baseURL": active["base_url"],
+        "apiKey": api_key,
+    },
+    "models": {
+        model_id: {
+            "name": model_label,
+            "limit": {
+                "context": ctx,
+                "output": 16384 if "qwen4" in model_id else 8192,
+            },
+        }
+    },
+}
+cfg_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+print(f"Synced OpenCode provider '{key_name}' -> {active['base_url']} (model={model_id}, ctx={ctx})")
+print(f"Launch OpenCode with: opencode -m {key_name}/{model_id}")
+PY
+}
+
 cmd_env() {
   local profile
   profile="$(resolve_profile "${1:-$DEFAULT_PROFILE}")"
@@ -914,6 +971,7 @@ case "$cmd" in
   profiles)       cmd_profiles ;;
   models)         cmd_models ;;
   sync-pi)        cmd_sync_pi ;;
+  sync-opencode)  cmd_sync_opencode ;;
   env)            cmd_env "$@" ;;
   watchdog)       cmd_watchdog ;;
   watchdog-start) start_watchdog_bg ;;
@@ -936,6 +994,7 @@ Commands:
   profiles                   List built-in paid/free GPU + model profiles
   models                     List built-in model keys and active FALLBACK_CHAIN
   sync-pi                    Write/update the active Colab or Kaggle endpoint in ~/.pi/agent/models.json
+  sync-opencode              Write/update the active Colab or Kaggle endpoint in ~/.config/opencode/opencode.json
   env [profile]              Print OPENAI_BASE_URL / OPENAI_API_KEY / EXTERNAL_GPU_MODEL exports
   watchdog-start             Start idle auto-stop watchdog in background
   watchdog-stop              Stop idle auto-stop watchdog

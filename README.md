@@ -127,7 +127,15 @@ It writes the right provider entry and prints the exact launch command:
   pi --provider kaggle-gpu --model inkling-2-mini
   ```
 
-For **any other OpenAI-compatible client** (OpenCode, Hermes, `curl`, Python SDK), run:
+For **OpenCode**, run:
+```bash
+external-gpu sync-opencode
+# updates ~/.config/opencode/opencode.json and prints:
+#   opencode -m external-gpu/<model>   (Colab)
+#   opencode -m kaggle-gpu/<model>     (Kaggle)
+```
+
+For **any other OpenAI-compatible client** (Hermes, `curl`, Python SDK), run:
 ```bash
 eval "$(external-gpu env)"
 ```

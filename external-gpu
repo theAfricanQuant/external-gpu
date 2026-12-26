@@ -24,6 +24,7 @@ IDLE_STOP_MIN="${IDLE_STOP_MIN:-20}"
 POLL_SEC="${POLL_SEC:-60}"
 RETRY_DELAY_SEC="${RETRY_DELAY_SEC:-30}"
 MAX_RETRIES="${MAX_RETRIES:-0}"
+AUTO_SYNC="${AUTO_SYNC:-1}"
 
 PAID_MODEL_REPO="${PAID_MODEL_REPO:-OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF}"
 PAID_MODEL_QUANT="${PAID_MODEL_QUANT:-UD-Q3_K_XL}"
@@ -405,6 +406,17 @@ PY
   echo "    API key:  $api_key"
   echo "    Kernel:   https://www.kaggle.com/code/${slug}"
   echo "    Note:     Auto-stops after ${IDLE_STOP_MIN}m idle (or cancel manually in Kaggle UI: ⋮ -> View versions -> ⋮ -> Cancel)."
+  auto_sync_clients
+}
+
+auto_sync_clients() {
+  [[ "$AUTO_SYNC" == "0" || "$AUTO_SYNC" == "none" ]] && return 0
+  if [[ -d "${PI_AGENT_DIR:-$HOME/.pi/agent}" ]] && { [[ "$AUTO_SYNC" == "1" || "$AUTO_SYNC" == "both" || "$AUTO_SYNC" == "pi" ]]; }; then
+    cmd_sync_pi || true
+  fi
+  if [[ -d "${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}" ]] && { [[ "$AUTO_SYNC" == "1" || "$AUTO_SYNC" == "both" || "$AUTO_SYNC" == "opencode" ]]; }; then
+    cmd_sync_opencode || true
+  fi
 }
 
 cmd_start() {
@@ -647,6 +659,7 @@ cmd_start() {
   echo "    Model:    $P_ALIAS"
   echo "    API key:  local"
   echo "    Stop:     external-gpu stop"
+  auto_sync_clients
 }
 
 cmd_ensure() {

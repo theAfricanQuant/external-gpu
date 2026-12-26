@@ -66,7 +66,7 @@ external-gpu ensure auto
 
 `external-gpu ensure auto` automatically checks which providers are signed in and walks **`FALLBACK_CHAIN`**:
 
-`colab-l4:qwen4` → `kaggle-t4:inkling-2-mini` → `colab-t4:qwen2.5-coder-7b`
+`colab-l4:qwen4` → `kaggle-t4:qwen2.5-coder-32b` → `colab-t4:qwen2.5-coder-7b`
 
 | What's detected | What `external-gpu` does |
 |---|---|

@@ -30,14 +30,23 @@ if ($wslCmd) {
   if ($distros) {
     & wsl.exe bash -lc "command -v external-gpu >/dev/null 2>&1" | Out-Null
     if ($LASTEXITCODE -eq 0) {
+      & wsl.exe bash -lc "command -v colab >/dev/null 2>&1" | Out-Null
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "Missing 'colab' CLI inside WSL2. Install the Linux version inside WSL2 with:" -ForegroundColor Yellow
+        Write-Host "  curl -LsSf https://astral.sh/uv/install.sh | sh && uv tool install google-colab-cli"
+        Write-Host "  colab usage   # signs in with your Google/Colab account"
+        exit 1
+      }
       & wsl.exe bash -lc "external-gpu $QuotedArgs"
       exit $LASTEXITCODE
     }
     Write-Host "WSL2 is installed, but 'external-gpu' is not installed inside WSL yet." -ForegroundColor Yellow
     Write-Host "Run this once inside WSL (Ubuntu):"
     Write-Host "  sudo apt update && sudo apt install -y jq curl openssh-client"
+    Write-Host "  curl -LsSf https://astral.sh/uv/install.sh | sh && uv tool install google-colab-cli"
+    Write-Host "  colab usage   # signs in with your Google/Colab account"
     Write-Host "  git clone https://github.com/theAfricanQuant/external-gpu.git && cd external-gpu && ./install.sh"
-    Write-Host "  # Also make sure the 'colab' CLI is installed and ~/.ssh/id_ed25519.pub exists."
+    Write-Host "  ssh-keygen -t ed25519   # if ~/.ssh/id_ed25519.pub does not exist yet"
     exit 1
   }
 }
@@ -60,6 +69,14 @@ if ($gitBash) {
   if ($LASTEXITCODE -ne 0) {
     Write-Host "Missing required tool 'jq' in Git Bash. Install it with:" -ForegroundColor Yellow
     Write-Host "  winget install jqlang.jq"
+    exit 1
+  }
+  & $gitBash -lc "command -v colab >/dev/null 2>&1" | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "Missing required tool 'colab' CLI. Install it in PowerShell with:" -ForegroundColor Yellow
+    Write-Host "  winget install astral-sh.uv"
+    Write-Host "  uv tool install google-colab-cli"
+    Write-Host "  colab usage   # signs in with your Google/Colab account"
     exit 1
   }
   $scriptPath = (Join-Path $PSScriptRoot "external-gpu") -replace "\\", "/"

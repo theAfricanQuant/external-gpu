@@ -41,7 +41,17 @@ INKLING_MODEL_QUANT="${INKLING_MODEL_QUANT:-Q4_K_M}"
 INKLING_MODEL_ALIAS="${INKLING_MODEL_ALIAS:-inkling-2-mini}"
 INKLING_CONTEXT_LENGTH="${INKLING_CONTEXT_LENGTH:-32768}"
 
-FALLBACK_CHAIN="${FALLBACK_CHAIN:-colab-l4:qwen4,kaggle-t4:inkling-2-mini,colab-t4:qwen2.5-coder-7b}"
+CODER32B_MODEL_REPO="${CODER32B_MODEL_REPO:-Qwen/Qwen2.5-Coder-32B-Instruct-GGUF}"
+CODER32B_MODEL_QUANT="${CODER32B_MODEL_QUANT:-Q4_K_M}"
+CODER32B_MODEL_ALIAS="${CODER32B_MODEL_ALIAS:-qwen2.5-coder-32b-instruct}"
+CODER32B_CONTEXT_LENGTH="${CODER32B_CONTEXT_LENGTH:-32768}"
+
+CODER14B_MODEL_REPO="${CODER14B_MODEL_REPO:-Qwen/Qwen2.5-Coder-14B-Instruct-GGUF}"
+CODER14B_MODEL_QUANT="${CODER14B_MODEL_QUANT:-Q4_K_M}"
+CODER14B_MODEL_ALIAS="${CODER14B_MODEL_ALIAS:-qwen2.5-coder-14b-instruct}"
+CODER14B_CONTEXT_LENGTH="${CODER14B_CONTEXT_LENGTH:-32768}"
+
+FALLBACK_CHAIN="${FALLBACK_CHAIN:-colab-l4:qwen4,kaggle-t4:qwen2.5-coder-32b,colab-t4:qwen2.5-coder-7b}"
 
 KAGGLE_KERNEL_SLUG="${KAGGLE_KERNEL_SLUG:-}"
 
@@ -230,6 +240,18 @@ apply_model_override() {
       P_QUANT="$INKLING_MODEL_QUANT"
       P_ALIAS="$INKLING_MODEL_ALIAS"
       P_CTX="$INKLING_CONTEXT_LENGTH"
+      ;;
+    qwen2.5-coder-32b|coder-32b)
+      P_REPO="$CODER32B_MODEL_REPO"
+      P_QUANT="$CODER32B_MODEL_QUANT"
+      P_ALIAS="$CODER32B_MODEL_ALIAS"
+      P_CTX="$CODER32B_CONTEXT_LENGTH"
+      ;;
+    qwen2.5-coder-14b|coder-14b)
+      P_REPO="$CODER14B_MODEL_REPO"
+      P_QUANT="$CODER14B_MODEL_QUANT"
+      P_ALIAS="$CODER14B_MODEL_ALIAS"
+      P_CTX="$CODER14B_CONTEXT_LENGTH"
       ;;
     qwen2.5-coder-7b|qwen2.5|coder-7b)
       P_REPO="$FREE_MODEL_REPO"
@@ -577,7 +599,7 @@ cmd_start() {
   fi
 
   echo "==> Bootstrapping llama-server on '$SESSION' (no Bionic / no LM Link)..."
-  colab exec -s "$SESSION" --timeout 0 \
+  if ! colab exec -s "$SESSION" --timeout 0 \
     --env "MODEL_REPO=$P_REPO" \
     --env "MODEL_QUANT=$P_QUANT" \
     --env "MODEL_ALIAS=$P_ALIAS" \
@@ -585,7 +607,19 @@ cmd_start() {
     --env "KV_CACHE_TYPE=$KV_CACHE_TYPE" \
     --env "REMOTE_PORT=$REMOTE_PORT" \
     --env "MIN_FREE_VRAM_GB=$P_MIN_VRAM" \
-    -f "$REMOTE_SERVE"
+    -f "$REMOTE_SERVE"; then
+    echo "==> Bootstrap hit a transient error (e.g. WebSocket blip); retrying once in 5s..."
+    sleep 5
+    colab exec -s "$SESSION" --timeout 0 \
+      --env "MODEL_REPO=$P_REPO" \
+      --env "MODEL_QUANT=$P_QUANT" \
+      --env "MODEL_ALIAS=$P_ALIAS" \
+      --env "CONTEXT_LENGTH=$P_CTX" \
+      --env "KV_CACHE_TYPE=$KV_CACHE_TYPE" \
+      --env "REMOTE_PORT=$REMOTE_PORT" \
+      --env "MIN_FREE_VRAM_GB=$P_MIN_VRAM" \
+      -f "$REMOTE_SERVE"
+  fi
 
   start_tunnel_bg
 
@@ -783,9 +817,11 @@ cmd_models() {
   cat <<EOF
 Built-in model catalog (use with: external-gpu start <profile> --model <key>):
 
-  qwen4             $PAID_MODEL_REPO ($PAID_MODEL_QUANT) | ctx=$PAID_CONTEXT_LENGTH | L4/A100 (24 GB+)
-  inkling-2-mini    $INKLING_MODEL_REPO ($INKLING_MODEL_QUANT) | ctx=$INKLING_CONTEXT_LENGTH | ~17 GB, L4/A100 (24 GB+)
-  qwen2.5-coder-7b  $FREE_MODEL_REPO ($FREE_MODEL_QUANT) | ctx=$FREE_CONTEXT_LENGTH | ~4.4 GB, T4 (15 GB+)
+  qwen4              $PAID_MODEL_REPO ($PAID_MODEL_QUANT) | ctx=$PAID_CONTEXT_LENGTH | L4/A100 (24 GB+)
+  inkling-2-mini     $INKLING_MODEL_REPO ($INKLING_MODEL_QUANT) | ctx=$INKLING_CONTEXT_LENGTH | ~17 GB, single 24 GB+ GPU (L4/A100)
+  qwen2.5-coder-32b  $CODER32B_MODEL_REPO ($CODER32B_MODEL_QUANT) | ctx=$CODER32B_CONTEXT_LENGTH | ~19.8 GB, Kaggle T4x2 / L4 / A100
+  qwen2.5-coder-14b  $CODER14B_MODEL_REPO ($CODER14B_MODEL_QUANT) | ctx=$CODER14B_CONTEXT_LENGTH | ~9.0 GB, Kaggle T4x2 / T4 / L4
+  qwen2.5-coder-7b   $FREE_MODEL_REPO ($FREE_MODEL_QUANT) | ctx=$FREE_CONTEXT_LENGTH | ~4.4 GB, T4 (15 GB+)
 
 Active FALLBACK_CHAIN (used by 'auto'):
   $FALLBACK_CHAIN

@@ -98,19 +98,11 @@ eval "$(external-gpu env)"                # export OPENAI_BASE_URL / OPENAI_API_
 external-gpu stop                         # clean shutdown (tunnel + watchdog + Colab session)
 ```
 
-## Wiring into Pi (Colab & Kaggle)
+## Wiring into Pi & OpenCode (automatic)
 
-`external-gpu` works with any OpenAI-compatible client. If you want to use it with **[Pi](https://github.com/earendil-works/pi)** and don't have Pi installed yet:
+Whenever `external-gpu` starts a **Colab** or **Kaggle** session, it **automatically** updates whichever clients are installed (`~/.pi/agent/models.json` and/or `~/.config/opencode/opencode.json`) — preserving your other providers — and prints the exact launch command.
 
-```bash
-npm install -g @earendil-works/pi-coding-agent
-```
-
-After starting **either** Colab or Kaggle, run one command to update `~/.pi/agent/models.json` automatically (preserves your other providers):
-
-```bash
-external-gpu sync-pi
-```
+*(Set `AUTO_SYNC=0` in `~/.config/external-gpu/config.env` to disable, or `pi` / `opencode` to sync only one. You can still run `external-gpu sync-pi` or `external-gpu sync-opencode` manually anytime.)*
 
 It writes the right provider entry and prints the exact launch command:
 

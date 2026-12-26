@@ -34,12 +34,14 @@ TUNNEL_LOG = os.path.join(WORK_DIR, "cloudflared.log")
 CLOUDFLARED_BIN = "/tmp/external-gpu/cloudflared"
 
 
-def check_gpu() -> None:
+def check_gpu() -> int:
     out = subprocess.check_output(
         ["nvidia-smi", "--query-gpu=name,memory.total,memory.free", "--format=csv,noheader,nounits"],
         text=True,
     ).strip()
-    print(f"GPU(s): {out}", flush=True)
+    lines = [l for l in out.splitlines() if l.strip()]
+    print(f"GPU(s) [{len(lines)}]: {out}", flush=True)
+    return len(lines)
 
 
 def install_llama_server() -> tuple[str, dict]:
@@ -157,7 +159,7 @@ def install_cloudflared() -> str:
     return CLOUDFLARED_BIN
 
 
-def start_llama(llama_bin: str, model_path: str, env: dict) -> subprocess.Popen:
+def start_llama(llama_bin: str, model_path: str, env: dict, gpu_count: int = 1) -> subprocess.Popen:
     cmd = [
         llama_bin,
         "-m", model_path,
@@ -174,6 +176,11 @@ def start_llama(llama_bin: str, model_path: str, env: dict) -> subprocess.Popen:
         "--api-key", API_KEY,
         "--metrics",
     ]
+    if gpu_count >= 2:
+        # Spread layers evenly across all GPUs (e.g. Kaggle T4x2) instead of overloading CUDA0.
+        split = ",".join(["1"] * gpu_count)
+        cmd.extend(["--split-mode", "layer", "--tensor-split", split])
+        print(f"Multi-GPU detected ({gpu_count} GPUs): --split-mode layer --tensor-split {split}", flush=True)
     print(f"Starting llama-server on 127.0.0.1:{REMOTE_PORT} alias={MODEL_ALIAS} ctx={CONTEXT_LENGTH}", flush=True)
     log_f = open(LOG_FILE, "w")
     proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, env=env)
@@ -215,11 +222,11 @@ def start_tunnel(cf_bin: str) -> tuple[subprocess.Popen, str]:
 
 def main() -> None:
     os.makedirs(WORK_DIR, exist_ok=True)
-    check_gpu()
+    gpu_count = check_gpu()
     llama_bin, env = install_llama_server()
     model_path = download_model()
     cf_bin = install_cloudflared()
-    llama_proc = start_llama(llama_bin, model_path, env)
+    llama_proc = start_llama(llama_bin, model_path, env, gpu_count=gpu_count)
     cf_proc, base_url = start_tunnel(cf_bin)
     print(
         f"READY: serving {MODEL_ALIAS} at {base_url} "

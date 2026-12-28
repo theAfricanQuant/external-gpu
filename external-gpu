@@ -595,8 +595,12 @@ cmd_start() {
       if colab "${colab_api_flag[@]}" new --gpu "$P_GPU" -s "$SESSION"; then
         break
       fi
+      # Automatically try Colab's Public API on failure before giving up / waiting.
       if [[ "$COLAB_PUBLIC_API" != "1" ]]; then
-        echo "    Tip: you can also retry via Colab's Public API with: COLAB_PUBLIC_API=1 colab-gpu start --paid"
+        echo "==> Default API failed; automatically trying Colab Public API (--public-api)..."
+        if colab --public-api new --gpu "$P_GPU" -s "$SESSION"; then
+          break
+        fi
       fi
       if (( wait_gpu == 1 )); then
         if (( MAX_RETRIES > 0 && attempt >= MAX_RETRIES )); then

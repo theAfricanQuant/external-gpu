@@ -104,6 +104,10 @@ session_is_active() {
   colab sessions 2>/dev/null | grep -qE "^\[${SESSION}\]|\b${SESSION}\b"
 }
 
+orphaned_assignments() {
+  colab sessions 2>/dev/null | grep -E '^\[\?\]' || true
+}
+
 health_ok() {
   curl -sf --max-time 3 "http://127.0.0.1:${LOCAL_PORT}/health" >/dev/null 2>&1
 }
@@ -586,6 +590,18 @@ cmd_start() {
       return 0
     fi
   else
+    local orphans
+    orphans="$(orphaned_assignments)"
+    if [[ -n "$orphans" ]]; then
+      local first_ep
+      first_ep="$(printf '%s\n' "$orphans" | head -n1 | awk '{print $2}')"
+      echo "ERROR: Found active orphaned Colab session(s) with no local name:" >&2
+      printf '%s\n' "$orphans" >&2
+      echo "Current usage: balance=${bal} | rate=${rate}" >&2
+      echo "Stop it first to avoid hitting assignment limits or double billing:" >&2
+      echo "  colab stop -s ${first_ep:-<endpoint>}" >&2
+      exit 1
+    fi
     echo "==> Allocating Colab session '$SESSION' on GPU '$P_GPU'..."
     local attempt=0
     local colab_api_flag=()
@@ -595,13 +611,9 @@ cmd_start() {
       if colab "${colab_api_flag[@]}" new --gpu "$P_GPU" -s "$SESSION"; then
         break
       fi
-      # Automatically try Colab's Public API on failure before giving up / waiting.
-      if [[ "$COLAB_PUBLIC_API" != "1" ]]; then
-        echo "==> Default API failed; automatically trying Colab Public API (--public-api)..."
-        if colab --public-api new --gpu "$P_GPU" -s "$SESSION"; then
-          break
-        fi
-      fi
+      echo "==> Colab allocation failed. Current account state:" >&2
+      colab usage >&2 || true
+      colab sessions >&2 || true
       if (( wait_gpu == 1 )); then
         if (( MAX_RETRIES > 0 && attempt >= MAX_RETRIES )); then
           echo "ERROR: Giving up on $P_GPU after $attempt attempt(s) (MAX_RETRIES=$MAX_RETRIES)." >&2
@@ -878,10 +890,14 @@ if provider == "kaggle":
     key_name = "kaggle-gpu"
     label = f"{model_id} (Kaggle T4x2)"
     api_key = active["api_key"]
-else:
+elif provider == "colab":
     key_name = "external-gpu"
     label = f"{model_id} (Colab {active.get('gpu', 'GPU')})"
     api_key = "local"
+else:
+    key_name = "external-gpu"
+    label = f"{model_id} (Colab {active.get('gpu', 'GPU')})"
+    api_key = active.get("api_key", "local")
 
 data["providers"][key_name] = {
     "api": "openai-completions",
@@ -931,12 +947,18 @@ if provider == "kaggle":
     prov_label = "External GPU (Kaggle T4x2)"
     model_label = f"{model_id} (Kaggle T4x2)"
     api_key = active["api_key"]
-else:
+elif provider == "colab":
     key_name = "external-gpu"
     gpu = active.get("gpu", "GPU")
     prov_label = f"External GPU (Colab {gpu})"
     model_label = f"{model_id} (Colab {gpu})"
     api_key = "local"
+else:
+    key_name = "external-gpu"
+    gpu = active.get("gpu", "GPU")
+    prov_label = f"External GPU (Colab {gpu})"
+    model_label = f"{model_id} (Colab {gpu})"
+    api_key = active.get("api_key", "local")
 
 data["provider"][key_name] = {
     "npm": "@ai-sdk/openai-compatible",
@@ -959,6 +981,77 @@ cfg_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 print(f"Synced OpenCode provider '{key_name}' -> {active['base_url']} (model={model_id}, ctx={ctx})")
 print(f"Launch OpenCode with: opencode -m {key_name}/{model_id}")
 PY
+}
+
+cmd_sync_banner() {
+  local banner_file="${1:-}"
+  if [[ -n "$banner_file" && ! -f "$banner_file" ]]; then
+    echo "ERROR: Banner file not found: $banner_file" >&2
+    exit 2
+  fi
+  if [[ -z "$banner_file" && -t 0 ]]; then
+    cat >&2 <<'EOF'
+Usage: external-gpu sync-banner [file]
+Paste the READY banner from colab_serve.ipynb on stdin (finish with Ctrl+D), e.g.:
+  external-gpu sync-banner <<'END'
+  Base URL : https://example.trycloudflare.com/v1
+  Model    : qwen4-35b-a3b-uncensored-heretic-v3
+  API key  : egpu-...
+  Context  : 98304 (q8_0 KV, --jinja)
+  END
+EOF
+    exit 2
+  fi
+
+  local parsed
+  parsed="$(umask 077; python3 -c '
+import json, pathlib, re, sys
+
+state_path = pathlib.Path(sys.argv[1])
+banner_file = sys.argv[2]
+text = pathlib.Path(banner_file).read_text(encoding="utf-8") if banner_file else sys.stdin.read()
+
+def find(pattern):
+    m = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
+    return m.group(1).strip() if m else ""
+
+base_url = find(r"^\s*Base\s+URL\s*:\s*(https?://\S+)")
+model = find(r"^\s*Model\s*:\s*(\S+)")
+api_key = find(r"^\s*API\s+key\s*:\s*(\S+)")
+ctx_raw = find(r"^\s*Context\s*:\s*(\d+)")
+gpu_raw = find(r"^\s*GPU\s*:\s*([A-Za-z0-9-]+)")
+
+missing = [name for name, val in [("Base URL", base_url), ("Model", model), ("API key", api_key)] if not val]
+if missing:
+    sys.stderr.write("ERROR: Missing required field(s) in banner: " + ", ".join(missing) + "\n")
+    sys.stderr.write(
+        "Usage: external-gpu sync-banner [file]\n"
+        "Expected lines:\n"
+        "  Base URL : https://<id>.trycloudflare.com/v1\n"
+        "  Model    : <model-id>\n"
+        "  API key  : <key>\n"
+        "  Context  : 98304 (optional)\n"
+    )
+    sys.exit(2)
+
+gpu = gpu_raw.upper() if gpu_raw else "L4"
+ctx = int(ctx_raw) if ctx_raw else 98304
+state_path.parent.mkdir(parents=True, exist_ok=True)
+data = {
+    "profile": f"colab-nb-{gpu.lower()}",
+    "provider": "colab-nb",
+    "gpu": gpu,
+    "model": model,
+    "context_window": ctx,
+    "base_url": base_url,
+    "api_key": api_key,
+}
+state_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+print(f"Updated {state_path} (provider=colab-nb, gpu={gpu}, model={model}, ctx={ctx})")
+' "$ACTIVE_STATE_FILE" "$banner_file")"
+  printf '%s\n' "$parsed"
+  cmd_sync_pi
+  cmd_sync_opencode
 }
 
 cmd_env() {
@@ -993,6 +1086,7 @@ case "$cmd" in
   health)         health_ok && { echo "ok"; exit 0; } || { echo "down"; exit 1; } ;;
   profiles)       cmd_profiles ;;
   models)         cmd_models ;;
+  sync-banner)    cmd_sync_banner "$@" ;;
   sync-pi)        cmd_sync_pi ;;
   sync-opencode)  cmd_sync_opencode ;;
   env)            cmd_env "$@" ;;
@@ -1016,6 +1110,7 @@ Commands:
   health                     Exit 0 if http://127.0.0.1:<port>/health responds OK
   profiles                   List built-in paid/free GPU + model profiles
   models                     List built-in model keys and active FALLBACK_CHAIN
+  sync-banner [file]         Parse colab_serve.ipynb READY banner (stdin or file), update active.json, sync Pi + OpenCode
   sync-pi                    Write/update the active Colab or Kaggle endpoint in ~/.pi/agent/models.json
   sync-opencode              Write/update the active Colab or Kaggle endpoint in ~/.config/opencode/opencode.json
   env [profile]              Print OPENAI_BASE_URL / OPENAI_API_KEY / EXTERNAL_GPU_MODEL exports

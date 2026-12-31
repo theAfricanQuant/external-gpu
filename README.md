@@ -1,16 +1,107 @@
 # external-gpu
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/theAfricanQuant/external-gpu/blob/main/colab_serve.ipynb)
+
 Run OpenAI-compatible GGUF models on external GPUs — **Google Colab** (`L4` / `A100` / `T4`) and **Kaggle** (free dual `T4×2`, `30 GB` total VRAM) — without LM Studio, Bionic, or LM Link.
 
-- **`colab-gpu`** — Google Colab (`--paid`, `--free`, `--gpu L4|A100|T4`, `--model <key>`, `--wait`) via a **private SSH port-forward**
-- **`kaggle-gpu`** — Kaggle free `T4×2` (`--free`, `--model <key>`) via an **auth-protected `cloudflared` tunnel** (per-session bearer API key)
-- **`external-gpu`** — provider-agnostic entry point (`ensure auto`, `status`, `health`, `stop`, `profiles`, `models`)
+**Direct Colab notebook:** `https://colab.research.google.com/github/theAfricanQuant/external-gpu/blob/main/colab_serve.ipynb`
 
-> **Status:** Verified end-to-end on **Colab L4** (`qwen4` 35B at `96k` `q8_0` KV), **Colab T4** (`qwen2.5-coder-7b`), and **Kaggle T4×2** (`qwen2.5-coder-7b` at `31 tok/s`, unauth returns `HTTP 401`).
+## Three workflows
 
-## Quick Start
+### 1. Colab Browser Notebook (`colab_serve.ipynb`) — recommended
 
-### 1. Install `uv` first
+Click **Open In Colab** above, pick **Runtime → Change runtime type → L4 GPU** (or A100 / T4), and run cells **1 → 5** in order.
+
+- Runs `llama-server` (CUDA 12.8) directly on Colab behind an auth-protected tunnel.
+- Prints a **READY** banner with `Base URL`, `Model`, `API key`, and `Context`.
+- Sync the banner into local Pi and OpenCode configs in one step:
+  ```bash
+  external-gpu sync-banner <<'END'
+  Base URL : https://<your-domain>.ngrok-free.dev/v1
+  Model    : qwen4-35b-a3b-uncensored-heretic-v3
+  API key  : egpu-<your-fixed-key>
+  Context  : 98304 (q8_0 KV, --jinja)
+  END
+  ```
+- Auto-stops and releases the runtime after `IDLE_STOP_MIN` minutes idle (default `20m`), or use **Runtime → Disconnect and delete runtime**.
+
+### 2. Colab CLI SSH (`colab-gpu` / `external-gpu`)
+
+Allocates a Colab GPU via `google-colab-cli` and exposes `llama-server` on `http://127.0.0.1:1236/v1` over a private SSH port-forward.
+
+```bash
+colab-gpu start --paid                    # Colab L4 (qwen4, 96k q8_0 KV)
+colab-gpu start --gpu A100 --model qwen4  # explicit GPU + model
+colab-gpu start --free                    # Colab T4 (qwen2.5-coder-7b)
+# Or via the provider-agnostic entry point:
+external-gpu start colab-l4
+external-gpu start colab-a100
+external-gpu start colab-t4
+```
+
+- **Orphaned sessions:** Before retrying a failed start, run `colab sessions` to check for orphaned `[?]` assignments consuming compute units or blocking new allocations. Stop them with `colab stop -s <endpoint>`.
+- **Capacity timeouts:** Paid Colab GPUs can return HTTP 503 when capacity is tight. Avoid tight `--wait` loops; retry later or switch to the browser notebook / Kaggle.
+
+### 3. Kaggle T4×2 (`kaggle-gpu`)
+
+Runs `llama-server` across Kaggle's free dual **T4×2** (`30 GB` combined VRAM) with `--split-mode layer --tensor-split 1,1`, exposed over an auth-protected `cloudflared` tunnel with a per-session bearer API key.
+
+```bash
+kaggle-gpu start --free                           # default: qwen2.5-coder-7b
+kaggle-gpu start --free --model qwen2.5-coder-32b # ~19.8 GB, fits across T4x2
+kaggle-gpu start --free --model qwen4             # 35B MoE split across T4x2
+```
+
+- **Auto-stop:** Stops after `IDLE_STOP_MIN` minutes idle (default `20m`, polling local `/slots`).
+- **Manual cancel:** Kaggle CLI v2 has no cancel-run command. To stop immediately in the browser:
+  `https://www.kaggle.com/code/<username>/external-gpu-serve` → **`⋮`** (top-right next to Download) → **View versions** → **`⋮`** on the running version → **Cancel**.
+
+## Permanent ngrok URL Setup (Colab Secrets)
+
+Without a static tunnel, every notebook restart generates a new random URL and API key. Set up a free permanent ngrok URL once:
+
+- **Sign up:** <https://ngrok.com/>
+- **Authtoken:** <https://dashboard.ngrok.com/get-started/your-authtoken>
+- **Free static domain:** <https://dashboard.ngrok.com/domains>
+
+In Colab, open the **Secrets** panel (key icon in the left sidebar), add these entries, and toggle **Notebook access** **ON** for each:
+
+| Secret name | Required | Value |
+|---|---|---|
+| `NGROK_AUTHTOKEN` | Yes (for ngrok) | Your authtoken from the ngrok dashboard |
+| `NGROK_DOMAIN` | Yes (for ngrok) | `<your-domain>.ngrok-free.dev` (no `https://` or `/v1` needed) |
+| `EGPU_API_KEY` | Recommended | `egpu-<your-fixed-key>` (keeps the bearer key stable across restarts) |
+| `HF_TOKEN` | Optional | Hugging Face token (only needed for gated models) |
+
+### Tunnel fallback priority
+
+Cell 4 in `colab_serve.ipynb` picks the first configured option:
+
+1. **ngrok static domain** (`NGROK_AUTHTOKEN` + `NGROK_DOMAIN`)
+2. **Named Cloudflare Tunnel** (`CF_TUNNEL_TOKEN` + `CF_TUNNEL_URL`)
+3. **Cloudflare Quick Tunnel** (ephemeral `trycloudflare.com` URL — sync locally with `external-gpu sync-banner`)
+
+### Troubleshooting Colab Secrets & ngrok
+
+- **`Notebook access` toggles reset on upload:** Uploading a new copy of `colab_serve.ipynb` creates a separate notebook in Colab, so you must re-enable **Notebook access** for each secret.
+- **Check secrets safely (never print values):**
+  ```python
+  from google.colab import userdata
+
+  for name in ("NGROK_AUTHTOKEN", "NGROK_DOMAIN", "EGPU_API_KEY"):
+      try:
+          v = userdata.get(name)
+          print(name, "len=" + str(len(v)) if isinstance(v, str) else type(v).__name__)
+      except Exception as e:
+          print(name, "ERROR:", type(e).__name__)
+  ```
+- **`field domain not found in type config.Endpoint`:** ngrok v3 replaced `domain=` with `url=`. Cell 4 already passes `url=f"https://{NGROK_DOMAIN}"` (with a fallback to `domain=` for older agents).
+- **`Authtoken already set` on re-run:** Safe to ignore; Cell 4 already catches and ignores this error when re-running.
+- **`ERR_NGROK_3200` (endpoint offline):** Nothing is listening on your static domain — either Cell 4 is not currently running, the runtime disconnected, or Cell 4 fell back to a Cloudflare Quick Tunnel because a secret was missing or inaccessible.
+
+## Local CLI Installation
+
+### 1. Install `uv`
 
 - **Linux / macOS / WSL2:**
   ```bash
@@ -21,30 +112,30 @@ Run OpenAI-compatible GGUF models on external GPUs — **Google Colab** (`L4` / 
   winget install astral-sh.uv
   ```
 
-### 2. Install both CLIs with `uv`
+### 2. Install provider CLIs
 
 ```bash
 uv tool install google-colab-cli
 uv tool install kaggle
 ```
 
-*(Also make sure `jq`, `curl`, and `ssh` are available — on Ubuntu/WSL2: `sudo apt install -y jq curl openssh-client`; on macOS: `brew install jq`.)*
+*(Also install `jq`, `curl`, and `ssh` — on Ubuntu/WSL2: `sudo apt install -y jq curl openssh-client`; on macOS: `brew install jq`.)*
 
-### 3. Sign into Colab and/or Kaggle
+### 3. Sign in
 
 ```bash
-# Google Colab (opens browser OAuth — pick the account with your Colab/Gemini subscription)
+# Google Colab (opens browser OAuth)
 colab usage
 
-# Kaggle (opens browser OAuth — no API key file needed)
+# Kaggle (opens browser OAuth — no kaggle.json needed)
 kaggle auth login
-# Note: if an older ~/.kaggle/kaggle.json shadows OAuth in Kaggle CLI v2+, rename it:
+# If an older ~/.kaggle/kaggle.json shadows OAuth in Kaggle CLI v2+, rename it:
 # mv ~/.kaggle/kaggle.json ~/.kaggle/kaggle.json.bak
 ```
 
-*(For Colab SSH tunneling, make sure `~/.ssh/id_ed25519.pub` exists; if not, run `ssh-keygen -t ed25519`. For Kaggle GPU + Internet, enable **phone verification** in your Kaggle account settings.)*
+*(For Colab SSH tunneling, ensure `~/.ssh/id_ed25519.pub` exists; run `ssh-keygen -t ed25519` if not. For Kaggle GPU + Internet, enable **phone verification** in Kaggle account settings.)*
 
-### 4. Clone and install `external-gpu`
+### 4. Clone and install
 
 ```bash
 git clone https://github.com/theAfricanQuant/external-gpu.git
@@ -52,82 +143,116 @@ cd external-gpu
 ./install.sh
 ```
 
-On **Windows**:
-- **WSL2 (recommended):** run steps 1–4 inside Ubuntu WSL2. Windows apps can reach `http://127.0.0.1:1236/v1` via localhost forwarding.
-- **PowerShell wrapper:** `.\external-gpu.ps1 ensure auto` auto-detects WSL2 first and falls back to Git Bash.
+On **Windows**, run steps 1–4 inside **WSL2** (recommended; apps reach `http://127.0.0.1:1236/v1` via localhost forwarding), or call `.\external-gpu.ps1 ensure auto`.
 
-### 5. Run it
+## Automatic fallback (`ensure auto`)
 
 ```bash
 external-gpu ensure auto
 ```
 
-## Smart auth & fallback notices (`auto`)
-
-`external-gpu ensure auto` automatically checks which providers are signed in and walks **`FALLBACK_CHAIN`**:
+Checks which providers are signed in and walks **`FALLBACK_CHAIN`**:
 
 `colab-l4:qwen4` → `kaggle-t4:qwen2.5-coder-32b` → `colab-t4:qwen2.5-coder-7b`
 
-| What's detected | What `external-gpu` does |
-|---|---|
-| **Neither Colab nor Kaggle signed in** | Exits cleanly and prints the exact `uv` install + sign-in commands |
-| **Only Kaggle signed in** | Notifies you and runs on free **Kaggle T4×2** (press `Ctrl+C` and run `colab usage` if you want Colab L4) |
-| **Only Colab signed in** | Notifies you and skips Kaggle entries (run `kaggle auth login` anytime to enable free `T4×2` fallback) |
-| **Colab L4 unavailable / ineligible / low balance** | Notifies you and moves to free **Kaggle T4×2 (`30 GB` total VRAM — larger than a single Colab T4)** |
-| **Kaggle unavailable too** | Falls back to single **Colab T4 (`15 GB` VRAM)** with `qwen2.5-coder-7b` |
+- **Neither signed in:** Exits cleanly with the exact install + sign-in commands.
+- **Only Kaggle signed in:** Uses free **Kaggle T4×2**.
+- **Only Colab signed in:** Skips Kaggle entries.
+- **Colab L4 unavailable / low balance:** Falls back to free **Kaggle T4×2** (`30 GB` VRAM), then **Colab T4** (`15 GB` VRAM, `qwen2.5-coder-7b`).
 
 ## Common commands
 
 ```bash
-# Intuitive provider commands
-colab-gpu start --paid                    # Colab L4 (Qwen4 35B, 96k q8_0 KV)
-colab-gpu start --paid --wait             # keep retrying every 30s until L4 allocates (never downgrades)
-colab-gpu start --gpu A100 --model qwen4  # explicit GPU + model
-colab-gpu start --free                    # Colab T4 (Qwen2.5-Coder 7B)
-kaggle-gpu start --free                   # Kaggle T4x2 (Qwen2.5-Coder 7B by default)
-kaggle-gpu start --free --model inkling-2-mini
-
-# Provider-agnostic commands
 external-gpu ensure auto                  # smart auth check + fallback chain
 external-gpu status                       # human-readable status (balance, PIDs, endpoint)
-external-gpu status --json                # machine-readable status for agents
+external-gpu status --json                # machine-readable status
 external-gpu health                       # prints ok (exit 0) or down (exit 1)
 external-gpu profiles                     # list GPU profiles
 external-gpu models                       # list model keys + active FALLBACK_CHAIN
+external-gpu sync-banner [file]           # sync colab_serve.ipynb READY banner to Pi + OpenCode
+external-gpu sync-pi                      # manually sync ~/.pi/agent/models.json
+external-gpu sync-opencode                # manually sync ~/.config/opencode/opencode.json
 eval "$(external-gpu env)"                # export OPENAI_BASE_URL / OPENAI_API_KEY / EXTERNAL_GPU_MODEL
 external-gpu stop                         # clean shutdown (tunnel + watchdog + Colab session)
 ```
 
-## Wiring into Pi & OpenCode (automatic)
+## Configuring Pi & OpenCode
 
-Whenever `external-gpu` starts a **Colab** or **Kaggle** session, it **automatically** updates whichever clients are installed (`~/.pi/agent/models.json` and/or `~/.config/opencode/opencode.json`) — preserving your other providers — and prints the exact launch command.
+Starting a **Colab** or **Kaggle** session with the CLI (`colab-gpu` / `kaggle-gpu`) auto-syncs whichever clients are installed without overwriting your other providers. If you use a **Cloudflare Quick Tunnel** from `colab_serve.ipynb`, run `external-gpu sync-banner` to update both configs automatically. Set `AUTO_SYNC=0` in `~/.config/external-gpu/config.env` to disable auto-sync, or `pi` / `opencode` to sync only one.
 
-*(Set `AUTO_SYNC=0` in `~/.config/external-gpu/config.env` to disable, or `pi` / `opencode` to sync only one. You can still run `external-gpu sync-pi` or `external-gpu sync-opencode` manually anytime.)*
+### Pi (`~/.pi/agent/models.json`)
 
-It writes the right provider entry and prints the exact launch command:
+Add `providers.external-gpu` (use `"baseUrl": "http://127.0.0.1:1236/v1"` and `"apiKey": "local"` if using **Colab CLI SSH**):
 
-- **Colab** (stable local URL `http://127.0.0.1:1236/v1`, key `local`):
-  ```bash
-  pi --provider external-gpu --model qwen4-35b-a3b-uncensored-heretic-v3
-  # or on Colab T4:
-  pi --provider external-gpu --model qwen2.5-coder-7b-instruct
-  ```
-- **Kaggle** (refreshes the rotated `trycloudflare` URL and per-session bearer key every run):
-  ```bash
-  pi --provider kaggle-gpu --model qwen2.5-coder-7b-instruct
-  # or with Inkling 2 Mini:
-  pi --provider kaggle-gpu --model inkling-2-mini
-  ```
-
-For **OpenCode**, run:
-```bash
-external-gpu sync-opencode
-# updates ~/.config/opencode/opencode.json and prints:
-#   opencode -m external-gpu/<model>   (Colab)
-#   opencode -m kaggle-gpu/<model>     (Kaggle)
+```json
+{
+  "providers": {
+    "external-gpu": {
+      "api": "openai-completions",
+      "baseUrl": "https://<your-domain>.ngrok-free.dev/v1",
+      "apiKey": "egpu-<your-fixed-key>",
+      "models": [
+        {
+          "id": "qwen4-35b-a3b-uncensored-heretic-v3",
+          "name": "qwen4-35b-a3b-uncensored-heretic-v3 (Colab L4)",
+          "contextWindow": 98304,
+          "maxTokens": 16384,
+          "input": ["text"],
+          "reasoning": true
+        }
+      ]
+    }
+  }
+}
 ```
 
-For **any other OpenAI-compatible client** (Hermes, `curl`, Python SDK), run:
+Launch Pi:
+
+```bash
+pi --provider external-gpu --model qwen4-35b-a3b-uncensored-heretic-v3
+# For Kaggle T4x2 (auto-synced as kaggle-gpu):
+pi --provider kaggle-gpu --model qwen2.5-coder-32b-instruct
+```
+
+### OpenCode (`~/.config/opencode/opencode.json`)
+
+Add `provider.external-gpu` (use `"baseURL": "http://127.0.0.1:1236/v1"` and `"apiKey": "local"` if using **Colab CLI SSH**):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "external-gpu": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "External GPU (Colab L4)",
+      "options": {
+        "baseURL": "https://<your-domain>.ngrok-free.dev/v1",
+        "apiKey": "egpu-<your-fixed-key>"
+      },
+      "models": {
+        "qwen4-35b-a3b-uncensored-heretic-v3": {
+          "name": "qwen4-35b-a3b-uncensored-heretic-v3 (Colab L4)",
+          "limit": {
+            "context": 98304,
+            "output": 16384
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+Launch OpenCode:
+
+```bash
+opencode -m external-gpu/qwen4-35b-a3b-uncensored-heretic-v3
+# For Kaggle T4x2 (auto-synced as kaggle-gpu):
+opencode -m kaggle-gpu/qwen2.5-coder-32b-instruct
+```
+
+### Any other OpenAI-compatible client (Hermes, `curl`, Python SDK)
+
 ```bash
 eval "$(external-gpu env)"
 ```
@@ -138,13 +263,7 @@ eval "$(external-gpu env)"
 |---|---|---|---|
 | `colab-l4` (default) | Colab L4 (24 GB paid) | `OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF` (`UD-Q3_K_XL`) | `98304` (`q8_0` KV) |
 | `colab-a100` | Colab A100 (40/80 GB) | Same as `colab-l4` | `98304` (`q8_0` KV) |
-| `kaggle-t4` | Kaggle T4×2 (30 GB free) | `lmstudio-community/Inkling-2-Mini-GGUF` (`Q4_K_M`, via `auto`) / `Qwen2.5-Coder-7B` | `32768` |
+| `kaggle-t4` | Kaggle T4×2 (30 GB free) | `Qwen/Qwen2.5-Coder-32B-Instruct-GGUF` (`Q4_K_M`, via `auto`) / `Qwen2.5-Coder-7B` (`kaggle-gpu start --free`) | `32768` |
 | `colab-t4` | Colab T4 (15 GB free) | `Qwen/Qwen2.5-Coder-7B-Instruct-GGUF` (`Q4_K_M`) | `32768` |
 
-Customize defaults, ports, `IDLE_STOP_MIN` (default `20m`), `RETRY_DELAY_SEC`, or `FALLBACK_CHAIN` in `~/.config/external-gpu/config.env` (copied from `config.env.example`).
-
-## Stopping Kaggle runs
-
-Both Colab and Kaggle **auto-stop after `IDLE_STOP_MIN` minutes idle** (default `20m`, polling local `/slots`). Because Kaggle CLI v2 has no cancel-run command, to stop a Kaggle run immediately in the browser:
-
-Open `https://www.kaggle.com/code/<username>/external-gpu-serve` → **`⋮`** (top-right next to Download) → **View versions** → **`⋮`** on the running version → **Cancel**.
+Additional model keys available with `--model <key>`: `inkling-2-mini`, `qwen2.5-coder-14b`. Customize defaults, ports, `IDLE_STOP_MIN` (default `20m`), `RETRY_DELAY_SEC`, or `FALLBACK_CHAIN` in `~/.config/external-gpu/config.env` (copied from [config.env.example](config.env.example)).

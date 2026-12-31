@@ -6,6 +6,19 @@ Run OpenAI-compatible GGUF models on external GPUs — **Google Colab** (`L4` / 
 
 **Direct Colab notebook:** `https://colab.research.google.com/github/theAfricanQuant/external-gpu/blob/main/colab_serve.ipynb`
 
+## Set up with an AI assistant
+
+Hand this repo or README to any LLM (ChatGPT, Claude, Gemini, Cursor, Pi, OpenCode, etc.) and paste the prompt below to have it walk you through setup or configure your machine:
+
+```text
+Help me set up external-gpu using this repository's README.
+
+1. Guide me through choosing the right workflow: Colab Browser Notebook (recommended, with a permanent free ngrok static domain), Colab CLI SSH, or Kaggle T4x2.
+2. If using the Colab notebook, walk me step-by-step through adding the required secrets (`NGROK_AUTHTOKEN`, `NGROK_DOMAIN`, `EGPU_API_KEY`, and optional `HF_TOKEN`) in Colab Secrets and enabling Notebook access — never ask me to paste real tokens, keys, or domains into chat.
+3. Help me configure my client (`~/.pi/agent/models.json` for Pi and/or `~/.config/opencode/opencode.json` for OpenCode) and verify that `<base-url>/v1/models` returns `HTTP 200`.
+4. If I hit `ERR_NGROK_3200`, Colab secret toggle resets, orphaned Colab sessions (`colab sessions`), or HTTP 503 capacity errors, follow the troubleshooting steps in this README to diagnose and fix them.
+```
+
 ## Three workflows
 
 ### 1. Colab Browser Notebook (`colab_serve.ipynb`) — recommended

@@ -15,8 +15,9 @@ Help me set up external-gpu using this repository's README.
 
 1. Guide me through choosing the right workflow: Colab Browser Notebook (recommended, with a permanent free ngrok static domain), Colab CLI SSH, or Kaggle T4x2.
 2. If using the Colab notebook, walk me step-by-step through adding the required secrets (`NGROK_AUTHTOKEN`, `NGROK_DOMAIN`, `EGPU_API_KEY`, and optional `HF_TOKEN`) in Colab Secrets and enabling Notebook access — never ask me to paste real tokens, keys, or domains into chat.
-3. Help me configure my client (`~/.pi/agent/models.json` for Pi and/or `~/.config/opencode/opencode.json` for OpenCode) and verify that `<base-url>/v1/models` returns `HTTP 200`.
-4. If I hit `ERR_NGROK_3200`, Colab secret toggle resets, orphaned Colab sessions (`colab sessions`), or HTTP 503 capacity errors, follow the troubleshooting steps in this README to diagnose and fix them.
+3. If using Kaggle T4x2, guide me through installing the Kaggle CLI, enabling phone verification in Kaggle account settings, authenticating with `kaggle auth login` (and renaming any old `~/.kaggle/kaggle.json` that shadows OAuth), starting with `kaggle-gpu start --free` (optionally `--model qwen2.5-coder-32b` or `--model qwen4`), and manually cancelling a running kernel in the Kaggle UI if needed.
+4. Help me configure my client (`~/.pi/agent/models.json` for Pi and/or `~/.config/opencode/opencode.json` for OpenCode) and verify that `<base-url>/v1/models` returns `HTTP 200`.
+5. If I hit `ERR_NGROK_3200`, Colab secret toggle resets, orphaned Colab sessions (`colab sessions`), or HTTP 503 capacity errors, follow the troubleshooting steps in this README to diagnose and fix them.
 ```
 
 ## Three workflows
@@ -57,12 +58,14 @@ external-gpu start colab-t4
 
 ### 3. Kaggle T4×2 (`kaggle-gpu`)
 
-Runs `llama-server` across Kaggle's free dual **T4×2** (`30 GB` combined VRAM) with `--split-mode layer --tensor-split 1,1`, exposed over an auth-protected `cloudflared` tunnel with a per-session bearer API key.
+Runs `llama-server` across Kaggle's free dual **T4×2** (`30 GB` combined VRAM) with `--split-mode layer --tensor-split 1,1`, exposed over an auth-protected `cloudflared` tunnel with a per-session bearer API key. Requires `kaggle auth login` and Kaggle **phone verification** (see [Local CLI Installation](#local-cli-installation) below).
 
 ```bash
 kaggle-gpu start --free                           # default: qwen2.5-coder-7b
 kaggle-gpu start --free --model qwen2.5-coder-32b # ~19.8 GB, fits across T4x2
 kaggle-gpu start --free --model qwen4             # 35B MoE split across T4x2
+# Or via the provider-agnostic entry point:
+external-gpu start kaggle-t4
 ```
 
 - **Auto-stop:** Stops after `IDLE_STOP_MIN` minutes idle (default `20m`, polling local `/slots`).

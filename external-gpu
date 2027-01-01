@@ -632,7 +632,7 @@ cmd_start() {
     done
   fi
 
-  echo "==> Bootstrapping llama-server on '$SESSION' (no Bionic / no LM Link)..."
+  echo "==> Bootstrapping llama-server on '$SESSION'..."
   if ! colab exec -s "$SESSION" --timeout 0 \
     --env "MODEL_REPO=$P_REPO" \
     --env "MODEL_QUANT=$P_QUANT" \
@@ -676,7 +676,7 @@ cmd_start() {
   start_watchdog_bg
 
   echo ""
-  echo "==> READY (no Bionic, no LM Link, private SSH tunnel)"
+  echo "==> READY (private SSH tunnel)"
   echo "    Base URL: http://127.0.0.1:${LOCAL_PORT}/v1"
   echo "    Model:    $P_ALIAS"
   echo "    API key:  local"

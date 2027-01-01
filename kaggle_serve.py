@@ -2,7 +2,6 @@
 """Self-contained Kaggle GPU kernel script: llama-server + auth-protected cloudflared tunnel.
 
 Rendered by `kaggle-gpu start` / `external-gpu start kaggle-t4` with concrete config constants.
-No Bionic, no LM Studio, no LM Link.
 """
 
 import glob

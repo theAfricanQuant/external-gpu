@@ -2,7 +2,7 @@
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/theAfricanQuant/external-gpu/blob/main/colab_serve.ipynb)
 
-Run OpenAI-compatible GGUF models on external GPUs — **Google Colab** (`L4` / `A100` / `T4`) and **Kaggle** (free dual `T4×2`, `30 GB` total VRAM) — without LM Studio, Bionic, or LM Link.
+Run OpenAI-compatible GGUF models on external GPUs — **Google Colab** (`L4` / `A100` / `T4`) and **Kaggle** (free dual `T4×2`, `30 GB` total VRAM) — directly via `llama-server`.
 
 **Direct Colab notebook:** `https://colab.research.google.com/github/theAfricanQuant/external-gpu/blob/main/colab_serve.ipynb`
 

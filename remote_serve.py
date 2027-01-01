@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Bootstrap and run llama-server (OpenAI-compatible) on a remote Colab VM.
 
-No LM Studio, no Bionic, no LM Link, no public tunnels.
 Intended to run on the Colab VM via `colab exec -s <session> -f remote_serve.py`.
 Listens strictly on 127.0.0.1:<REMOTE_PORT> for private SSH port forwarding.
 """
